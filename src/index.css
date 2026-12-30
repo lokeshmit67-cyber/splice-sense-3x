@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", "Barlow Condensed", sans-serif;
+  --font-condensed: "Barlow Condensed", sans-serif;
+  --font-sans: "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #060d18;
+    color: #f1f5f9;
+    font-family: var(--font-sans);
+    font-size: 16px;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  body {
+    letter-spacing: 0.005em;
+    background-color: #060d18;
+    overflow-x: hidden;
+    line-height: 1.55;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Marquee animations for target industry company rows */
+@keyframes marquee-ltr {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+@keyframes marquee-rtl {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-marquee-ltr {
+  display: flex;
+  width: max-content;
+  animation: marquee-ltr 36s linear infinite;
+}
+
+.animate-marquee-rtl {
+  display: flex;
+  width: max-content;
+  animation: marquee-rtl 36s linear infinite;
+}
+
+.marquee-wrapper:hover .animate-marquee-ltr,
+.marquee-wrapper:hover .animate-marquee-rtl {
+  animation-play-state: paused;
+}
+
+/* Smooth GPU-composited conveyor belt movement overlay */
+@keyframes belt-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-belt-scroll {
+  animation: belt-scroll 9s linear infinite;
+  will-change: transform;
+}
+
+/* Health Pulse expanding wave rings */
+@keyframes pulse-wave {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.48);
+    opacity: 0;
+  }
+}
+
+.animate-pulse-wave {
+  animation: pulse-wave 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-pulse-wave-delayed {
+  animation: pulse-wave 2.6s cubic-bezier(0.16, 1, 0.3, 1) 1.3s infinite;
+}
+
+/* Range input industrial styling */
+input[type="range"].ss-range {
+  accent-color: #06b6d4;
+}
+
+/* Clean custom scrollbars for dark navy surfaces */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #060d18;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1e3350;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #2f4b73;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee-ltr,
+  .animate-marquee-rtl,
+  .animate-belt-scroll,
+  .animate-pulse-wave,
+  .animate-pulse-wave-delayed {
+    animation: none !important;
+  }
+}

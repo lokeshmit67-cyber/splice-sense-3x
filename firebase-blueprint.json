@@ -1,0 +1,260 @@
+{
+  "entities": {
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Global editable platform settings, illustrative market assumptions, impact baselines, and branding.",
+      "type": "object",
+      "properties": {
+        "companiesEstimate": { "type": "number" },
+        "workersPerConveyorMin": { "type": "number" },
+        "workersPerConveyorMax": { "type": "number" },
+        "downtimeDaysScenario": { "type": "number" },
+        "maintenanceImpactNote": { "type": "string", "maxLength": 400 },
+        "baselineDowntimeDays": { "type": "number" },
+        "monitoredDowntimeDays": { "type": "number" },
+        "baselineMaintenanceFreq": { "type": "number" },
+        "monitoredMaintenanceFreq": { "type": "number" },
+        "baselineFailureExposure": { "type": "number" },
+        "monitoredFailureExposure": { "type": "number" },
+        "baselineResponseHours": { "type": "number" },
+        "monitoredResponseHours": { "type": "number" },
+        "baselineMaintenanceCost": { "type": "number" },
+        "monitoredMaintenanceCost": { "type": "number" },
+        "estimatedProductivityGain": { "type": "number" },
+        "brandLogoUrl": { "type": "string", "maxLength": 600 },
+        "heroHeading": { "type": "string", "maxLength": 140 },
+        "tagline": { "type": "string", "maxLength": 180 },
+        "aboutSummary": { "type": "string", "maxLength": 800 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companiesEstimate", "downtimeDaysScenario", "baselineDowntimeDays", "monitoredDowntimeDays", "updatedAt"]
+    },
+    "AdminRecipients": {
+      "title": "AdminRecipients",
+      "description": "Private administrator-only notification recipients list (PII isolated).",
+      "type": "object",
+      "properties": {
+        "emails": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["emails", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Homepage industrial platform announcement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "date": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 500 },
+        "priority": { "type": "string", "enum": ["Standard", "Important", "Urgent"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "date", "description", "priority", "updatedAt"]
+    },
+    "TargetCompany": {
+      "title": "TargetCompany",
+      "description": "Prospect industrial company displayed in marquee rows.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "sector": { "type": "string", "maxLength": 80 },
+        "row": { "type": "number" },
+        "order": { "type": "number" },
+        "accentColor": { "type": "string", "maxLength": 24 },
+        "logoUrl": { "type": "string", "maxLength": 600 },
+        "shortMark": { "type": "string", "maxLength": 12 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "sector", "row", "order", "updatedAt"]
+    },
+    "ConveyorConfig": {
+      "title": "ConveyorConfig",
+      "description": "Conveyor configuration profile for small, medium, or large deployments.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "size": { "type": "string", "enum": ["small", "medium", "large"] },
+        "lengthMeters": { "type": "number" },
+        "beltWidthMm": { "type": "number" },
+        "beltSpeedMps": { "type": "number" },
+        "material": { "type": "string", "maxLength": 80 },
+        "spliceCount": { "type": "number" },
+        "location": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "size", "lengthMeters", "beltSpeedMps", "updatedAt"]
+    },
+    "SensorConfig": {
+      "title": "SensorConfig",
+      "description": "Individual monitoring sensor mounted near a conveyor splice.",
+      "type": "object",
+      "properties": {
+        "sensorId": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conveyorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conveyorSize": { "type": "string", "enum": ["small", "medium", "large"] },
+        "type": { "type": "string", "enum": ["vibration", "temperature", "strain"] },
+        "label": { "type": "string", "maxLength": 100 },
+        "location": { "type": "string", "maxLength": 140 },
+        "unit": { "type": "string", "maxLength": 20 },
+        "positionRatio": { "type": "number" },
+        "side": { "type": "string", "enum": ["left", "right", "top"] },
+        "status": { "type": "string", "enum": ["Active", "Standby", "Maintenance", "Offline"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sensorId", "conveyorId", "conveyorSize", "type", "location", "unit", "status", "updatedAt"]
+    },
+    "ThresholdsConfig": {
+      "title": "ThresholdsConfig",
+      "description": "Provisional joint condition classification thresholds.",
+      "type": "object",
+      "properties": {
+        "vibration": { "type": "object" },
+        "frequency": { "type": "object" },
+        "amplitude": { "type": "object" },
+        "temperature": { "type": "object" },
+        "strainBaselineKn": { "type": "number" },
+        "strainEarlyPct": { "type": "number" },
+        "strainSeverePct": { "type": "number" },
+        "strainCriticalPct": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vibration", "frequency", "amplitude", "temperature", "strainBaselineKn", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Project team member entry managed by administrator.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 400 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "role", "order", "updatedAt"]
+    },
+    "IndustryLocation": {
+      "title": "IndustryLocation",
+      "description": "Global industrial facility marker for Leaflet map.",
+      "type": "object",
+      "properties": {
+        "company": { "type": "string", "maxLength": 120 },
+        "facility": { "type": "string", "maxLength": 160 },
+        "country": { "type": "string", "maxLength": 80 },
+        "region": { "type": "string", "maxLength": 100 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "category": { "type": "string", "enum": ["Mining", "Steel manufacturing", "Cement", "Power plants", "Ports", "Material handling"] },
+        "conveyorApplication": { "type": "string", "maxLength": 240 },
+        "source": { "type": "string", "maxLength": 200 },
+        "verificationStatus": { "type": "string", "enum": ["Verified conveyor facility", "Potential conveyor application", "Admin-added location"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company", "facility", "country", "lat", "lng", "category", "verificationStatus", "updatedAt"]
+    },
+    "ManagementReport": {
+      "title": "ManagementReport",
+      "description": "Maintenance incident report submitted for management review.",
+      "type": "object",
+      "properties": {
+        "conveyorId": { "type": "string", "maxLength": 80 },
+        "department": { "type": "string", "maxLength": 100 },
+        "issueTitle": { "type": "string", "maxLength": 160 },
+        "jointCondition": { "type": "string", "enum": ["NORMAL", "EARLY", "SEVERE", "CRITICAL"] },
+        "detectedFault": { "type": "string", "maxLength": 200 },
+        "severity": { "type": "string", "enum": ["Low", "Moderate", "High", "Critical"] },
+        "readingsSummary": { "type": "string", "maxLength": 400 },
+        "reportDateTime": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "recommendedAction": { "type": "string", "maxLength": 600 },
+        "attachedReportRef": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Pending", "Under Review", "Maintenance Scheduled", "Resolved"] },
+        "submittedByUid": { "type": "string", "maxLength": 128 },
+        "submittedByEmail": { "type": "string", "maxLength": 160 },
+        "dataSource": { "type": "string", "enum": ["SIMULATED DEMO DATA", "LIVE HARDWARE DATA"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conveyorId", "department", "issueTitle", "jointCondition", "severity", "description", "status", "submittedByUid", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable record of administrator edits.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "section": { "type": "string", "maxLength": 80 },
+        "action": { "type": "string", "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "section", "action", "details", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registered administrator UID record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/siteConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Publicly readable platform settings and illustrative stats; admin write only."
+    },
+    "/adminConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AdminRecipients" },
+      "description": "Private admin-only configuration such as notification recipient emails."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Public homepage announcements; admin write only."
+    },
+    "/targetCompanies/{companyId}": {
+      "schema": { "$ref": "#/entities/TargetCompany" },
+      "description": "Target prospect company marquee entries; admin write only."
+    },
+    "/conveyors/{conveyorId}": {
+      "schema": { "$ref": "#/entities/ConveyorConfig" },
+      "description": "Conveyor line configurations; admin write only."
+    },
+    "/sensors/{sensorId}": {
+      "schema": { "$ref": "#/entities/SensorConfig" },
+      "description": "Individual sensor metadata and positions; admin write only."
+    },
+    "/thresholds/{thresholdId}": {
+      "schema": { "$ref": "#/entities/ThresholdsConfig" },
+      "description": "Provisional joint condition threshold rules; admin write only."
+    },
+    "/teamMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Project team member profiles; admin write only."
+    },
+    "/industryLocations/{locationId}": {
+      "schema": { "$ref": "#/entities/IndustryLocation" },
+      "description": "Industrial map markers; admin write only."
+    },
+    "/managementReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ManagementReport" },
+      "description": "Maintenance incident reports; owner read/create, admin full read/update/delete."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrator audit trail; admin read/create only."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin UID registry."
+    }
+  }
+}

@@ -1,0 +1,389 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'tamilarasant2580@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerified() && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+          (request.auth.token.email is string &&
+            exists(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower())))
+        )
+      );
+    }
+
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 160 && !id.matches('.*/.*');
+    }
+
+    function isValidOptionalUrl(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['companiesEstimate', 'downtimeDaysScenario', 'baselineDowntimeDays', 'monitoredDowntimeDays', 'updatedAt'])
+        && data.keys().hasOnly([
+          'companiesEstimate', 'workersPerConveyorMin', 'workersPerConveyorMax', 'downtimeDaysScenario',
+          'maintenanceImpactNote', 'baselineDowntimeDays', 'monitoredDowntimeDays',
+          'baselineMaintenanceFreq', 'monitoredMaintenanceFreq',
+          'baselineFailureExposure', 'monitoredFailureExposure',
+          'baselineResponseHours', 'monitoredResponseHours',
+          'baselineMaintenanceCost', 'monitoredMaintenanceCost',
+          'estimatedProductivityGain', 'brandLogoUrl', 'heroHeading', 'tagline', 'aboutSummary', 'updatedAt'
+        ])
+        && data.companiesEstimate is number && data.companiesEstimate >= 0
+        && data.downtimeDaysScenario is number && data.downtimeDaysScenario >= 0
+        && data.baselineDowntimeDays is number && data.baselineDowntimeDays >= 0
+        && data.monitoredDowntimeDays is number && data.monitoredDowntimeDays >= 0
+        && (!('workersPerConveyorMin' in data) || data.workersPerConveyorMin is number)
+        && (!('workersPerConveyorMax' in data) || data.workersPerConveyorMax is number)
+        && (!('maintenanceImpactNote' in data) || (data.maintenanceImpactNote is string && data.maintenanceImpactNote.size() <= 400))
+        && (!('baselineMaintenanceFreq' in data) || data.baselineMaintenanceFreq is number)
+        && (!('monitoredMaintenanceFreq' in data) || data.monitoredMaintenanceFreq is number)
+        && (!('baselineFailureExposure' in data) || data.baselineFailureExposure is number)
+        && (!('monitoredFailureExposure' in data) || data.monitoredFailureExposure is number)
+        && (!('baselineResponseHours' in data) || data.baselineResponseHours is number)
+        && (!('monitoredResponseHours' in data) || data.monitoredResponseHours is number)
+        && (!('baselineMaintenanceCost' in data) || data.baselineMaintenanceCost is number)
+        && (!('monitoredMaintenanceCost' in data) || data.monitoredMaintenanceCost is number)
+        && (!('estimatedProductivityGain' in data) || data.estimatedProductivityGain is number)
+        && isValidOptionalUrl(data, 'brandLogoUrl', 600)
+        && (!('heroHeading' in data) || (data.heroHeading is string && data.heroHeading.size() <= 140))
+        && (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 180))
+        && (!('aboutSummary' in data) || (data.aboutSummary is string && data.aboutSummary.size() <= 800))
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAdminRecipients(data) {
+      return data.keys().hasAll(['emails', 'updatedAt'])
+        && data.keys().hasOnly(['emails', 'updatedAt'])
+        && data.emails is list && data.emails.size() <= 20
+        && (data.emails.size() == 0 || (data.emails[0] is string && data.emails[0].size() <= 160))
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['title', 'date', 'description', 'priority', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'date', 'description', 'priority', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.date is string && data.date.size() >= 1 && data.date.size() <= 40
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 500
+        && data.priority in ['Standard', 'Important', 'Urgent']
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidTargetCompany(data) {
+      return data.keys().hasAll(['name', 'sector', 'row', 'order', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'sector', 'row', 'order', 'accentColor', 'logoUrl', 'shortMark', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.sector is string && data.sector.size() >= 1 && data.sector.size() <= 80
+        && data.row in [1, 2]
+        && data.order is number
+        && (!('accentColor' in data) || (data.accentColor is string && data.accentColor.size() <= 24))
+        && isValidOptionalUrl(data, 'logoUrl', 600)
+        && (!('shortMark' in data) || (data.shortMark is string && data.shortMark.size() <= 12))
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidConveyor(data) {
+      return data.keys().hasAll(['name', 'size', 'lengthMeters', 'beltSpeedMps', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'size', 'lengthMeters', 'beltWidthMm', 'beltSpeedMps', 'material', 'spliceCount', 'location', 'description', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.size in ['small', 'medium', 'large']
+        && data.lengthMeters is number && data.lengthMeters > 0
+        && data.beltSpeedMps is number && data.beltSpeedMps > 0
+        && (!('beltWidthMm' in data) || data.beltWidthMm is number)
+        && (!('material' in data) || (data.material is string && data.material.size() <= 80))
+        && (!('spliceCount' in data) || data.spliceCount is number)
+        && (!('location' in data) || (data.location is string && data.location.size() <= 120))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidSensor(data) {
+      return data.keys().hasAll(['sensorId', 'conveyorId', 'conveyorSize', 'type', 'location', 'unit', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['sensorId', 'conveyorId', 'conveyorSize', 'type', 'label', 'location', 'unit', 'positionRatio', 'side', 'status', 'updatedAt'])
+        && data.sensorId is string && isValidId(data.sensorId) && data.sensorId.size() <= 40
+        && data.conveyorId is string && isValidId(data.conveyorId)
+        && data.conveyorSize in ['small', 'medium', 'large']
+        && data.type in ['vibration', 'temperature', 'strain']
+        && (!('label' in data) || (data.label is string && data.label.size() <= 100))
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 140
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20
+        && (!('positionRatio' in data) || (data.positionRatio is number && data.positionRatio >= 0 && data.positionRatio <= 1))
+        && (!('side' in data) || data.side in ['left', 'right', 'top'])
+        && data.status in ['Active', 'Standby', 'Maintenance', 'Offline']
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidBand(m) {
+      return m is map
+        && m.keys().hasAll(['earlyMin', 'severeMin', 'criticalMin'])
+        && m.keys().hasOnly(['earlyMin', 'severeMin', 'criticalMin'])
+        && m.earlyMin is number && m.severeMin is number && m.criticalMin is number
+        && m.earlyMin <= m.severeMin && m.severeMin <= m.criticalMin;
+    }
+
+    function isValidThresholds(data) {
+      return data.keys().hasAll(['vibration', 'frequency', 'amplitude', 'temperature', 'strainBaselineKn', 'updatedAt'])
+        && data.keys().hasOnly(['vibration', 'frequency', 'amplitude', 'temperature', 'strainBaselineKn', 'strainEarlyPct', 'strainSeverePct', 'strainCriticalPct', 'updatedAt'])
+        && isValidBand(data.vibration)
+        && isValidBand(data.frequency)
+        && isValidBand(data.amplitude)
+        && isValidBand(data.temperature)
+        && data.strainBaselineKn is number && data.strainBaselineKn >= 0
+        && (!('strainEarlyPct' in data) || data.strainEarlyPct is number)
+        && (!('strainSeverePct' in data) || data.strainSeverePct is number)
+        && (!('strainCriticalPct' in data) || data.strainCriticalPct is number)
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidTeamMember(data) {
+      return data.keys().hasAll(['name', 'role', 'order', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'role', 'description', 'photoUrl', 'order', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 100
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
+        && isValidOptionalUrl(data, 'photoUrl', 600)
+        && data.order is number
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidIndustryLocation(data) {
+      return data.keys().hasAll(['company', 'facility', 'country', 'lat', 'lng', 'category', 'verificationStatus', 'updatedAt'])
+        && data.keys().hasOnly(['company', 'facility', 'country', 'region', 'lat', 'lng', 'category', 'conveyorApplication', 'source', 'verificationStatus', 'updatedAt'])
+        && data.company is string && data.company.size() >= 1 && data.company.size() <= 120
+        && data.facility is string && data.facility.size() >= 1 && data.facility.size() <= 160
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 80
+        && (!('region' in data) || (data.region is string && data.region.size() <= 100))
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.category in ['Mining', 'Steel manufacturing', 'Cement', 'Power plants', 'Ports', 'Material handling']
+        && (!('conveyorApplication' in data) || (data.conveyorApplication is string && data.conveyorApplication.size() <= 240))
+        && (!('source' in data) || (data.source is string && data.source.size() <= 200))
+        && data.verificationStatus in ['Verified conveyor facility', 'Potential conveyor application', 'Admin-added location']
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidManagementReport(data) {
+      return data.keys().hasAll(['conveyorId', 'department', 'issueTitle', 'jointCondition', 'severity', 'description', 'status', 'submittedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'conveyorId', 'department', 'issueTitle', 'jointCondition', 'detectedFault',
+          'severity', 'readingsSummary', 'reportDateTime', 'description', 'recommendedAction',
+          'attachedReportRef', 'status', 'submittedByUid', 'submittedByEmail', 'dataSource',
+          'createdAt', 'updatedAt'
+        ])
+        && data.conveyorId is string && data.conveyorId.size() >= 1 && data.conveyorId.size() <= 80
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 100
+        && data.issueTitle is string && data.issueTitle.size() >= 1 && data.issueTitle.size() <= 160
+        && data.jointCondition in ['NORMAL', 'EARLY', 'SEVERE', 'CRITICAL']
+        && (!('detectedFault' in data) || (data.detectedFault is string && data.detectedFault.size() <= 200))
+        && data.severity in ['Low', 'Moderate', 'High', 'Critical']
+        && (!('readingsSummary' in data) || (data.readingsSummary is string && data.readingsSummary.size() <= 400))
+        && (!('reportDateTime' in data) || (data.reportDateTime is string && data.reportDateTime.size() <= 60))
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1200
+        && (!('recommendedAction' in data) || (data.recommendedAction is string && data.recommendedAction.size() <= 600))
+        && (!('attachedReportRef' in data) || (data.attachedReportRef is string && data.attachedReportRef.size() <= 200))
+        && data.status in ['Pending', 'Under Review', 'Maintenance Scheduled', 'Resolved']
+        && data.submittedByUid is string && data.submittedByUid.size() <= 128
+        && (!('submittedByEmail' in data) || (data.submittedByEmail is string && data.submittedByEmail.size() <= 160))
+        && (!('dataSource' in data) || data.dataSource in ['SIMULATED DEMO DATA', 'LIVE HARDWARE DATA'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'section', 'action', 'details', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'section', 'action', 'details', 'createdAt'])
+        && data.actorUid is string && data.actorUid == request.auth.uid && data.actorUid.size() <= 128
+        && (!('actorEmail' in data) || (data.actorEmail is string && data.actorEmail.size() <= 160))
+        && data.section is string && data.section.size() >= 1 && data.section.size() <= 80
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 120
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 600
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+        && data.keys().hasOnly(['email', 'addedBy', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('addedBy' in data) || (data.addedBy is string && data.addedBy.size() <= 128))
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    // Public read, Admin write collections
+    match /siteConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(configId) && isValidSiteConfig(incoming());
+      allow update: if isAdmin() && isValidId(configId) && isValidSiteConfig(incoming());
+      allow delete: if false;
+    }
+
+    match /adminConfig/{configId} {
+      allow get: if isAdmin() && isValidId(configId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(configId) && isValidAdminRecipients(incoming());
+      allow update: if isAdmin() && isValidId(configId) && isValidAdminRecipients(incoming());
+      allow delete: if false;
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming());
+      allow update: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming());
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    match /targetCompanies/{companyId} {
+      allow get: if isValidId(companyId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(companyId) && isValidTargetCompany(incoming());
+      allow update: if isAdmin() && isValidId(companyId) && isValidTargetCompany(incoming());
+      allow delete: if isAdmin() && isValidId(companyId);
+    }
+
+    match /conveyors/{conveyorId} {
+      allow get: if isValidId(conveyorId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(conveyorId) && isValidConveyor(incoming());
+      allow update: if isAdmin() && isValidId(conveyorId) && isValidConveyor(incoming());
+      allow delete: if isAdmin() && isValidId(conveyorId);
+    }
+
+    match /sensors/{sensorId} {
+      allow get: if isValidId(sensorId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(sensorId) && isValidSensor(incoming());
+      allow update: if isAdmin() && isValidId(sensorId) && isValidSensor(incoming());
+      allow delete: if isAdmin() && isValidId(sensorId);
+    }
+
+    match /thresholds/{thresholdId} {
+      allow get: if isValidId(thresholdId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(thresholdId) && isValidThresholds(incoming());
+      allow update: if isAdmin() && isValidId(thresholdId) && isValidThresholds(incoming());
+      allow delete: if false;
+    }
+
+    match /teamMembers/{memberId} {
+      allow get: if isValidId(memberId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(memberId) && isValidTeamMember(incoming());
+      allow update: if isAdmin() && isValidId(memberId) && isValidTeamMember(incoming());
+      allow delete: if isAdmin() && isValidId(memberId);
+    }
+
+    match /industryLocations/{locationId} {
+      allow get: if isValidId(locationId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(locationId) && isValidIndustryLocation(incoming());
+      allow update: if isAdmin() && isValidId(locationId) && isValidIndustryLocation(incoming());
+      allow delete: if isAdmin() && isValidId(locationId);
+    }
+
+    // Management Reports: strictly Admin only
+    match /managementReports/{reportId} {
+      allow get: if isValidId(reportId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(reportId)
+        && isValidManagementReport(incoming())
+        && incoming().submittedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(reportId)
+        && isValidManagementReport(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().submittedByUid == existing().submittedByUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'recommendedAction', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // Immutable admin audit log
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    function isValidMonitoringState(data) {
+      return data.keys().hasAll(['activeConveyorSize', 'controlMode', 'beltMaterialId', 'deteriorationLevel', 'resetEpoch', 'updatedAt'])
+        && data.keys().hasOnly(['activeConveyorSize', 'controlMode', 'beltMaterialId', 'deteriorationLevel', 'manualInputs', 'resetEpoch', 'updatedAt'])
+        && data.activeConveyorSize in ['small', 'medium', 'large']
+        && data.controlMode in ['automatic', 'manual']
+        && data.beltMaterialId in ['rubber-fabric', 'steel-cord', 'pvc-solid', 'heat-resistant']
+        && data.deteriorationLevel is number && data.deteriorationLevel >= 0 && data.deteriorationLevel <= 100
+        && data.resetEpoch is number && data.resetEpoch >= 0
+        && (!('manualInputs' in data) || data.manualInputs is map)
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidDelegatedAdminEmail(data) {
+      return data.keys().hasAll(['email', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'note', 'addedBy', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('note' in data) || (data.note is string && data.note.size() <= 160))
+        && data.addedBy is string && data.addedBy == request.auth.token.email
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    // Shared live monitoring control state (public read, authorized editor write)
+    match /monitoringState/{stateId} {
+      allow get: if isValidId(stateId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(stateId) && isValidMonitoringState(incoming());
+      allow update: if isAdmin() && isValidId(stateId) && isValidMonitoringState(incoming());
+      allow delete: if false;
+    }
+
+    // Delegated editor emails: managed strictly by primary super-admin
+    match /adminEmails/{emailId} {
+      allow get: if isVerified() && (
+        isBootstrapAdmin() ||
+        (request.auth.token.email is string && request.auth.token.email.lower() == emailId)
+      );
+      allow list: if isBootstrapAdmin();
+      allow create: if isBootstrapAdmin() && isValidEmailId(emailId) && isValidDelegatedAdminEmail(incoming());
+      allow update: if isBootstrapAdmin() && isValidEmailId(emailId) && isValidDelegatedAdminEmail(incoming());
+      allow delete: if isBootstrapAdmin() && isValidEmailId(emailId);
+    }
+
+    // Admin UID registry (strictly primary super-admin writes)
+    match /admins/{uid} {
+      allow get: if isVerified() && (isAdmin() || request.auth.uid == uid);
+      allow list: if isBootstrapAdmin();
+      allow create: if isBootstrapAdmin() && isValidId(uid) && isValidAdminUser(incoming());
+      allow update, delete: if isBootstrapAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+  }
+}

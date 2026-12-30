@@ -1,0 +1,8 @@
+{
+  "name": "SpliceSense-3X",
+  "description": "Industrial conveyor belt joint health monitoring platform featuring interactive 3D simulations, live sensor telemetry, condition classification, global industry mapping, and maintenance reporting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
