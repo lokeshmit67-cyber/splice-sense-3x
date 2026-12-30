@@ -61,6 +61,7 @@ import {
   formatFullDate,
   formatFullDateTime,
 } from '../data/defaults';
+import { getFullIndustryCatalog } from '../data/industryCatalog';
 import {
   classifyJointCondition,
   evaluateStrainDeviation,
@@ -334,7 +335,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>(DEFAULT_TEAM_MEMBERS);
   const [industryLocations, setIndustryLocations] =
-    useState<IndustryLocation[]>(DEFAULT_INDUSTRY_LOCATIONS);
+    useState<IndustryLocation[]>(() => getFullIndustryCatalog());
   const [localReports, setLocalReports] = useState<ManagementReport[]>([]);
 
   // Shared monitoring control state (synced live from Firestore monitoringState/main)
@@ -677,7 +678,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
           };
         });
         const existingIds = new Set(cloudLocs.map((l) => l.id));
-        const extras = DEFAULT_INDUSTRY_LOCATIONS.filter((d) => !existingIds.has(d.id));
+        const extras = getFullIndustryCatalog().filter((d) => !existingIds.has(d.id));
         setIndustryLocations([...cloudLocs, ...extras]);
       }
       setDataSyncedFromCloud(anyCloudDoc);

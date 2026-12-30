@@ -46,13 +46,15 @@ export const IndustryMapPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | IndustryLocation['category']>('ALL');
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
-  const [mapTypeId, setMapTypeId] = useState<'hybrid' | 'roadmap' | 'terrain'>('hybrid');
+  const [mapTypeId, setMapTypeId] = useState<'hybrid' | 'satellite' | 'roadmap' | 'terrain'>('hybrid');
   const [selectedLoc, setSelectedLoc] = useState<IndustryLocation | null>(null);
   const [camera, setCamera] = useState(SCOPE_CONFIG.tamilnadu);
+  const [visibleCount, setVisibleCount] = useState<number>(80);
 
   const handleScopeChange = (next: MapScope) => {
     setScope(next);
     setSelectedLoc(null);
+    setVisibleCount(80);
     setCamera(SCOPE_CONFIG[next]);
   };
 
@@ -87,7 +89,7 @@ export const IndustryMapPage: React.FC = () => {
 
   const handleFocusLocation = (loc: IndustryLocation) => {
     setSelectedLoc(loc);
-    setCamera({ label: loc.company, center: { lat: loc.lat, lng: loc.lng }, zoom: 11 });
+    setCamera({ label: loc.company, center: { lat: loc.lat, lng: loc.lng }, zoom: 14 });
     if (viewMode === 'list') setViewMode('map');
   };
 
@@ -156,7 +158,7 @@ export const IndustryMapPage: React.FC = () => {
 
         {/* Map Quality / Type Toggle */}
         <div className="inline-flex items-center gap-1.5 p-1 rounded-lg bg-[#0b1629] border border-slate-800 text-xs">
-          {(['hybrid', 'roadmap', 'terrain'] as const).map((mt) => (
+          {(['hybrid', 'satellite', 'roadmap', 'terrain'] as const).map((mt) => (
             <button
               key={mt}
               type="button"
@@ -167,7 +169,7 @@ export const IndustryMapPage: React.FC = () => {
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              {mt}
+              {mt === 'satellite' ? 'Satellite HD' : mt}
             </button>
           ))}
         </div>
@@ -246,11 +248,11 @@ export const IndustryMapPage: React.FC = () => {
               selectedId={selectedLoc?.id ?? null}
               onSelect={(loc) => {
                 setSelectedLoc(loc);
-                if (loc) setCamera({ label: loc.company, center: { lat: loc.lat, lng: loc.lng }, zoom: 11 });
+                if (loc) setCamera({ label: loc.company, center: { lat: loc.lat, lng: loc.lng }, zoom: 14 });
               }}
               center={camera.center}
               zoom={camera.zoom}
-              heightClass="h-[540px]"
+              heightClass="h-[560px]"
               mapTypeId={mapTypeId}
             />
           </div>
@@ -334,7 +336,7 @@ export const IndustryMapPage: React.FC = () => {
                   Select a marker on the map or choose a company below to inspect its conveyor application.
                 </p>
                 <div className="max-h-[410px] overflow-y-auto space-y-1.5 pr-1">
-                  {filtered.map((loc) => (
+                  {filtered.slice(0, visibleCount).map((loc) => (
                     <button
                       key={loc.id}
                       type="button"
@@ -352,6 +354,15 @@ export const IndustryMapPage: React.FC = () => {
                       <p className="text-[11px] text-slate-500 truncate">{loc.region}</p>
                     </button>
                   ))}
+                  {filtered.length > visibleCount && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount((n) => n + 100)}
+                      className="w-full py-2 mt-2 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-xs font-semibold text-sky-300 cursor-pointer"
+                    >
+                      Load more ({filtered.length - visibleCount} remaining)
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -371,7 +382,7 @@ export const IndustryMapPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70 text-slate-200 text-xs">
-                {filtered.map((loc) => (
+                {filtered.slice(0, visibleCount).map((loc) => (
                   <tr key={loc.id} className="hover:bg-slate-800/40">
                     <td className="py-3 px-4 font-semibold text-white">{loc.company}</td>
                     <td className="py-3 px-4 text-slate-300">{loc.facility}</td>
@@ -403,6 +414,17 @@ export const IndustryMapPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          {filtered.length > visibleCount && (
+            <div className="p-4 border-t border-slate-800 text-center">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((n) => n + 150)}
+                className="px-5 py-2 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-xs font-semibold text-sky-300 cursor-pointer"
+              >
+                Show more ({filtered.length - visibleCount} remaining of {filtered.length})
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

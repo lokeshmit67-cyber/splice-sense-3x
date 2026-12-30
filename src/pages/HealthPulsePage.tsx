@@ -240,7 +240,7 @@ export const HealthPulsePage: React.FC = () => {
               <thead className="bg-[#091323] text-slate-400 border-b border-slate-800">
                 <tr>
                   <th className="py-3 px-4">Date &amp; Time</th>
-                  <th className="py-3 px-4">Transition</th>
+                  <th className="py-3 px-4">Stage</th>
                   <th className="py-3 px-4">Triggered Parameter</th>
                   <th className="py-3 px-4 text-right">Vib / Temp / Load</th>
                 </tr>
@@ -251,13 +251,8 @@ export const HealthPulsePage: React.FC = () => {
                     <td className="py-3 px-4 font-mono text-slate-300 whitespace-nowrap tabular-nums">
                       {a.fullDateTimeLabel || `${a.dateLabel}, ${a.timeLabel}`}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <span className="text-slate-400 font-mono text-[11px] mr-1.5">
-                        {a.previousCondition !== a.condition ? `${a.previousCondition} → ` : ''}
-                      </span>
-                      <span className={`font-semibold ${CONDITION_META[a.condition].text}`}>
-                        {a.condition}
-                      </span>
+                    <td className={`py-3 px-4 whitespace-nowrap font-semibold ${CONDITION_META[a.condition].text}`}>
+                      {a.condition}
                     </td>
                     <td className="py-3 px-4 text-slate-200">{a.triggeredParameter}</td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap text-slate-300">

@@ -207,3 +207,143 @@ export function computeConveyorConditionSnapshot(
     condition: cls.level,
   };
 }
+
+export interface RangeHistoryRecord {
+  dateIso: string;
+  dateLabel: string;
+  conveyorName: string;
+  jointId: string;
+  wearIndexPct: number;
+  vibrationRms: number;
+  frequency: number;
+  amplitude: number;
+  temperature: number;
+  strainLoad: number;
+  strainPctRated: number;
+  condition: JointConditionLevel;
+}
+
+export interface DateRangeAnalysisSummary {
+  records: RangeHistoryRecord[];
+  totalDays: number;
+  normalDays: number;
+  earlyDays: number;
+  severeDays: number;
+  criticalDays: number;
+  peakVibrationG: number;
+  peakTempC: number;
+  peakLoadPct: number;
+  endCondition: JointConditionLevel;
+}
+
+/**
+ * Generates deterministic illustrative daily joint condition records across any
+ * selected calendar date range (e.g. 2026-10-10 to 2026-12-31) with a realistic
+ * gradual upward progression trend from Normal to Critical.
+ */
+export function generateDateRangeAnalysis(
+  fromIso: string,
+  toIso: string,
+  conveyor: ConveyorConfig,
+  thresholds: ThresholdsConfig,
+  beltMaterialId: BeltMaterialId
+): DateRangeAnalysisSummary {
+  const start = parseIsoDateLocal(fromIso);
+  const end = parseIsoDateLocal(toIso);
+  const safeStart = start.getTime() <= end.getTime() ? start : end;
+  const safeEnd = start.getTime() <= end.getTime() ? end : start;
+
+  const dayMs = 24 * 60 * 60 * 1000;
+  const rawDays = Math.floor((safeEnd.getTime() - safeStart.getTime()) / dayMs) + 1;
+  const totalDays = Math.max(1, Math.min(366, rawDays));
+
+  const rng = seededRandom(hashString(`${fromIso}:${toIso}:${conveyor.id}`));
+  const mat = BELT_MATERIALS.find((m) => m.id === beltMaterialId) || BELT_MATERIALS[0];
+  const baseline = thresholds.strainBaselineKn || 120;
+  const tierChar = conveyor.size === 'large' ? 'L' : conveyor.size === 'medium' ? 'M' : 'S';
+  const jointSuffix = conveyor.name.match(/\d+/)?.[0]?.padStart(2, '0') || '01';
+  const jointId = `JNT-${tierChar}${jointSuffix}`;
+
+  const records: RangeHistoryRecord[] = [];
+  let normalDays = 0;
+  let earlyDays = 0;
+  let severeDays = 0;
+  let criticalDays = 0;
+  let peakVibrationG = 0;
+  let peakTempC = 0;
+  let peakLoadPct = 0;
+
+  for (let i = 0; i < totalDays; i++) {
+    const d = new Date(safeStart.getTime() + i * dayMs);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const dateIso = `${y}-${m}-${day}`;
+
+    // Monotonic progressive wear curve across the requested window
+    const progress = totalDays === 1 ? 0.5 : i / (totalDays - 1);
+    const det = Math.min(96, Math.max(10, 12 + Math.pow(progress, 1.15) * 80 + (rng() - 0.5) * 2.2));
+    const curve = Math.pow(det / 100, 1.18);
+
+    const vibrationRms = +(
+      Math.max(0.1, 0.14 + curve * (thresholds.vibration.criticalMin * 1.14))
+    ).toFixed(2);
+    const frequency = +(
+      Math.max(14, 18 + curve * (thresholds.frequency.criticalMin * 1.03))
+    ).toFixed(1);
+    const amplitude = +(
+      Math.max(0.2, 0.24 + curve * (thresholds.amplitude.criticalMin * 1.1))
+    ).toFixed(2);
+    const temperature = +(
+      (29 + curve * (thresholds.temperature.criticalMin * 0.86)) *
+      mat.tempMultiplier
+    ).toFixed(1);
+    const strainPctRated = Math.round(Math.min(100, Math.max(20, 26 + curve * 70)));
+    const strainLoad = +(
+      baseline * (0.94 + (strainPctRated / 100) * 0.56 * mat.strainMultiplier)
+    ).toFixed(1);
+
+    const cls = classifyJointCondition(
+      { vibrationRms, frequency, amplitude, temperature, strainLoad },
+      thresholds
+    );
+
+    if (cls.level === 'NORMAL') normalDays++;
+    else if (cls.level === 'EARLY') earlyDays++;
+    else if (cls.level === 'SEVERE') severeDays++;
+    else criticalDays++;
+
+    if (vibrationRms > peakVibrationG) peakVibrationG = vibrationRms;
+    if (temperature > peakTempC) peakTempC = temperature;
+    if (strainPctRated > peakLoadPct) peakLoadPct = strainPctRated;
+
+    records.push({
+      dateIso,
+      dateLabel: formatFullDate(d),
+      conveyorName: conveyor.name,
+      jointId,
+      wearIndexPct: Math.round(det),
+      vibrationRms,
+      frequency,
+      amplitude,
+      temperature,
+      strainLoad,
+      strainPctRated,
+      condition: cls.level,
+    });
+  }
+
+  return {
+    records,
+    totalDays,
+    normalDays,
+    earlyDays,
+    severeDays,
+    criticalDays,
+    peakVibrationG,
+    peakTempC,
+    peakLoadPct,
+    endCondition: records[records.length - 1]?.condition || 'NORMAL',
+  };
+}
+

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import {
   collection,
@@ -11,16 +11,31 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  Calendar,
   Database,
+  Download,
+  ExternalLink,
+  FileText,
   Lock,
   LogOut,
   Plus,
   RotateCcw,
   Save,
+  Send,
   ShieldCheck,
   Trash2,
   Upload,
@@ -44,15 +59,36 @@ import {
   ConveyorConfig,
   ConveyorSize,
   IndustryLocation,
+  ManagementReport,
+  ReportStatus,
   SensorConfig,
   SiteConfig,
   TargetCompany,
   TeamMember,
   ThresholdsConfig,
 } from '../types';
-import { DEFAULT_SIZE_THRESHOLDS } from '../data/defaults';
+import { CONDITION_META, DEFAULT_SIZE_THRESHOLDS, formatFullDateTime } from '../data/defaults';
+import { exportManagementReportPDF } from '../utils/exportData';
+import { GOOGLE_CALENDAR_URL, generateDateRangeAnalysis, getTodayIsoDate } from '../utils/history';
 
-type AdminTab = 'homepage' | 'sensors' | 'thresholds' | 'conveyors' | 'team' | 'map' | 'audit' | 'access';
+type AdminTab =
+  | 'homepage'
+  | 'sensors'
+  | 'thresholds'
+  | 'conveyors'
+  | 'team'
+  | 'map'
+  | 'management'
+  | 'history'
+  | 'audit'
+  | 'access';
+
+const REPORT_STATUS_OPTIONS: ReportStatus[] = [
+  'Pending',
+  'Under Review',
+  'Maintenance Scheduled',
+  'Resolved',
+];
 
 async function writeAuditLog(section: string, action: string, details: string) {
   const id = `log-${Date.now()}-${Math.floor(Math.random() * 999)}`;
@@ -95,6 +131,7 @@ export const AdminPage: React.FC = () => {
     sizeThresholds,
     teamMembers,
     industryLocations,
+    beltMaterialId,
     dataSyncedFromCloud,
     refreshPublicData,
     seedInitialDataToFirestore,
@@ -124,6 +161,18 @@ export const AdminPage: React.FC = () => {
   const [delegatedEmails, setDelegatedEmails] = useState<{ email: string; note: string; addedBy: string }[]>([]);
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminNote, setNewAdminNote] = useState('');
+
+  // Management Reports (Admin tab)
+  const [reports, setReports] = useState<ManagementReport[]>([]);
+  const [mgmtConveyor, setMgmtConveyor] = useState<string>(conveyors[0]?.name || 'CV-S01');
+  const [mgmtDepartment, setMgmtDepartment] = useState<string>('Conveyor Maintenance');
+  const [mgmtTitle, setMgmtTitle] = useState<string>('');
+  const [mgmtDescription, setMgmtDescription] = useState<string>('');
+
+  // Calendar Date-Range Past History Analysis (Admin tab)
+  const [histFrom, setHistFrom] = useState<string>('2026-10-10');
+  const [histTo, setHistTo] = useState<string>('2026-12-31');
+  const [histConveyorId, setHistConveyorId] = useState<string>(conveyors[1]?.id || conveyors[0]?.id || 'conv-medium-01');
 
   // New Announcement form
   const [newAnn, setNewAnn] = useState<Omit<AnnouncementItem, 'id'>>({
@@ -233,7 +282,48 @@ export const AdminPage: React.FC = () => {
         })
         .catch(() => {});
     }
+
+    if (tab === 'management') {
+      getDocs(query(collection(db, 'managementReports'), limit(60)))
+        .then((snap) => {
+          const rows: ManagementReport[] = snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              conveyorId: String(data.conveyorId || ''),
+              department: String(data.department || ''),
+              issueTitle: String(data.issueTitle || ''),
+              jointCondition: data.jointCondition || 'EARLY',
+              detectedFault: String(data.detectedFault || ''),
+              severity: data.severity || 'Moderate',
+              readingsSummary: String(data.readingsSummary || ''),
+              reportDateTime: String(data.reportDateTime || ''),
+              description: String(data.description || ''),
+              recommendedAction: String(data.recommendedAction || ''),
+              attachedReportRef: String(data.attachedReportRef || ''),
+              status: (data.status as ReportStatus) || 'Pending',
+              submittedByUid: String(data.submittedByUid || ''),
+              submittedByEmail: String(data.submittedByEmail || ''),
+              dataSource: 'SIMULATED DEMO DATA',
+            };
+          });
+          rows.sort((a, b) => b.id.localeCompare(a.id));
+          setReports(rows);
+        })
+        .catch(() => {});
+    }
   }, [isAdmin, isPrimaryAdmin, tab]);
+
+  const selectedHistConveyor = useMemo(
+    () => conveyors.find((c) => c.id === histConveyorId) || conveyors[0],
+    [conveyors, histConveyorId]
+  );
+
+  const rangeAnalysis = useMemo(() => {
+    if (!selectedHistConveyor) return null;
+    const thrForConv = sizeThresholds[selectedHistConveyor.size] || thresholds;
+    return generateDateRangeAnalysis(histFrom, histTo, selectedHistConveyor, thrForConv, beltMaterialId);
+  }, [histFrom, histTo, selectedHistConveyor, sizeThresholds, thresholds, beltMaterialId]);
 
   const notify = (msg: string) => {
     setErrorMsg(null);
@@ -413,6 +503,8 @@ export const AdminPage: React.FC = () => {
             ['conveyors', 'Conveyors'],
             ['team', 'Team'],
             ['map', 'Industry Map'],
+            ['management', 'Management'],
+            ['history', 'Past History'],
             ['audit', 'Audit Log'],
             ...(isPrimaryAdmin ? [['access', 'Access Control'] as [AdminTab, string]] : []),
           ] as [AdminTab, string][]
@@ -1544,6 +1636,456 @@ export const AdminPage: React.FC = () => {
           )}
         </div>
       )}
+      {/* TAB: MANAGEMENT REPORTS */}
+      {tab === 'management' && (
+        <div className="space-y-6">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!auth.currentUser || !mgmtTitle.trim() || !mgmtDescription.trim()) return;
+              runAction(async () => {
+                const id = sanitizeId(`rpt-${Date.now()}`);
+                const nowLabel = formatFullDateTime();
+                await setDoc(doc(db, 'managementReports', id), {
+                  conveyorId: mgmtConveyor.slice(0, 80),
+                  department: mgmtDepartment.slice(0, 100),
+                  issueTitle: mgmtTitle.trim().slice(0, 160),
+                  jointCondition: 'EARLY',
+                  detectedFault: mgmtTitle.trim().slice(0, 200),
+                  severity: 'Moderate',
+                  readingsSummary: 'Submitted via Admin Management tab',
+                  reportDateTime: nowLabel.slice(0, 60),
+                  description: mgmtDescription.trim().slice(0, 1200),
+                  recommendedAction: 'Pending maintenance review',
+                  attachedReportRef: id,
+                  status: 'Pending',
+                  submittedByUid: auth.currentUser!.uid,
+                  submittedByEmail: (auth.currentUser!.email || '').slice(0, 160),
+                  dataSource: 'SIMULATED DEMO DATA',
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+                await writeAuditLog('Management', 'Submit Report', `${mgmtConveyor}: ${mgmtTitle.trim()}`);
+                const nextRows: ManagementReport[] = [
+                  {
+                    id,
+                    conveyorId: mgmtConveyor,
+                    department: mgmtDepartment,
+                    issueTitle: mgmtTitle.trim(),
+                    jointCondition: 'EARLY',
+                    detectedFault: mgmtTitle.trim(),
+                    severity: 'Moderate',
+                    readingsSummary: 'Submitted via Admin Management tab',
+                    reportDateTime: nowLabel,
+                    description: mgmtDescription.trim(),
+                    recommendedAction: 'Pending maintenance review',
+                    attachedReportRef: id,
+                    status: 'Pending',
+                    submittedByUid: auth.currentUser!.uid,
+                    submittedByEmail: auth.currentUser!.email || '',
+                    dataSource: 'SIMULATED DEMO DATA',
+                  },
+                  ...reports,
+                ];
+                setReports(nextRows);
+                setMgmtTitle('');
+                setMgmtDescription('');
+              }, 'Management report submitted and recorded.');
+            }}
+            className="bg-[#0f1e35] border border-slate-800 rounded-xl p-6 space-y-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+              <div>
+                <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2">
+                  <FileText className="w-5 h-5 text-sky-400" />
+                  Submit Maintenance Report
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Log conveyor splice maintenance issues with Conveyor No, Department, Issue Title, and Description.
+                </p>
+              </div>
+              <span className="text-xs font-mono text-slate-400">{formatFullDateTime()}</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <label className="space-y-1.5">
+                <span className="text-slate-300 font-semibold block">Conveyor No</span>
+                <select
+                  value={mgmtConveyor}
+                  onChange={(e) => setMgmtConveyor(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white"
+                >
+                  {conveyors.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name} ({c.size.toUpperCase()} · {c.lengthMeters} m)
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1.5">
+                <span className="text-slate-300 font-semibold block">Department</span>
+                <input
+                  required
+                  value={mgmtDepartment}
+                  onChange={(e) => setMgmtDepartment(e.target.value)}
+                  placeholder="Conveyor Maintenance"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white"
+                />
+              </label>
+
+              <label className="md:col-span-2 space-y-1.5">
+                <span className="text-slate-300 font-semibold block">Issue Title</span>
+                <input
+                  required
+                  value={mgmtTitle}
+                  onChange={(e) => setMgmtTitle(e.target.value)}
+                  placeholder="e.g. Elevated splice temperature near tail pulley"
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white"
+                />
+              </label>
+
+              <label className="md:col-span-2 space-y-1.5">
+                <span className="text-slate-300 font-semibold block">Description</span>
+                <textarea
+                  required
+                  rows={3}
+                  value={mgmtDescription}
+                  onChange={(e) => setMgmtDescription(e.target.value)}
+                  placeholder="Describe the observed splice condition and recommended maintenance action..."
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white text-sm"
+                />
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy || !mgmtTitle.trim() || !mgmtDescription.trim()}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-semibold text-xs cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+              Submit Report
+            </button>
+          </form>
+
+          <div className="bg-[#0f1e35] border border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+              <h3 className="font-display text-xl font-bold text-white">
+                Submitted Reports ({reports.length})
+              </h3>
+            </div>
+            {reports.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-400">
+                No maintenance reports submitted yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[#091323] text-slate-400 border-b border-slate-800">
+                    <tr>
+                      <th className="py-3 px-4">Conveyor No</th>
+                      <th className="py-3 px-4">Department</th>
+                      <th className="py-3 px-4">Issue Title</th>
+                      <th className="py-3 px-4">Description</th>
+                      <th className="py-3 px-4">Date &amp; Time</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">PDF</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800 text-slate-200">
+                    {reports.map((r) => (
+                      <tr key={r.id} className="hover:bg-slate-800/35">
+                        <td className="py-3 px-4 font-mono font-semibold text-white whitespace-nowrap">{r.conveyorId}</td>
+                        <td className="py-3 px-4 text-slate-300 whitespace-nowrap">{r.department}</td>
+                        <td className="py-3 px-4 font-medium text-white min-w-[160px]">{r.issueTitle}</td>
+                        <td className="py-3 px-4 text-slate-400 max-w-xs truncate" title={r.description}>{r.description}</td>
+                        <td className="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">{r.reportDateTime}</td>
+                        <td className="py-3 px-4">
+                          <select
+                            value={r.status}
+                            onChange={(e) => {
+                              const nextStatus = e.target.value as ReportStatus;
+                              runAction(async () => {
+                                await updateDoc(doc(db, 'managementReports', r.id), {
+                                  status: nextStatus,
+                                  updatedAt: serverTimestamp(),
+                                });
+                                await writeAuditLog('Management', 'Update Report Status', `${r.id} -> ${nextStatus}`);
+                                setReports((prev) =>
+                                  prev.map((row) => (row.id === r.id ? { ...row, status: nextStatus } : row))
+                                );
+                              }, `Updated report ${r.id} to ${nextStatus}.`);
+                            }}
+                            className="px-2 py-1 rounded bg-[#091323] border border-slate-700 text-slate-100 text-xs"
+                          >
+                            {REPORT_STATUS_OPTIONS.map((opt) => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-3 px-4">
+                          <button
+                            type="button"
+                            onClick={() => exportManagementReportPDF(r)}
+                            className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 cursor-pointer font-semibold"
+                          >
+                            <Download className="w-3.5 h-3.5" /> PDF
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: CALENDAR DATE-RANGE PAST HISTORY ANALYSIS */}
+      {tab === 'history' && rangeAnalysis && selectedHistConveyor && (
+        <div className="space-y-6">
+          <div className="bg-[#0f1e35] border border-slate-800 rounded-xl p-6 space-y-5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2">
+                  <Calendar className="w-5 h-5 text-sky-400" />
+                  Past Joint Condition Calendar Analysis
+                </h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  Select a date range (for example, 10/10/2026 to 31/12/2026) to inspect archived joint condition progression and daily telemetry trends.
+                </p>
+              </div>
+              <a
+                href={GOOGLE_CALENDAR_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 text-xs font-semibold shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Open Google Calendar
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+              <label className="space-y-1.5">
+                <span className="text-slate-300 font-semibold block">Conveyor Line</span>
+                <select
+                  value={histConveyorId}
+                  onChange={(e) => setHistConveyorId(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white"
+                >
+                  {conveyors.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.size.toUpperCase()} · {c.lengthMeters} m)
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1.5">
+                <span className="text-slate-300 font-semibold block">From Date</span>
+                <input
+                  type="date"
+                  value={histFrom}
+                  onChange={(e) => setHistFrom(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white font-mono"
+                />
+              </label>
+
+              <label className="space-y-1.5">
+                <span className="text-slate-300 font-semibold block">To Date</span>
+                <input
+                  type="date"
+                  value={histTo}
+                  onChange={(e) => setHistTo(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white font-mono"
+                />
+              </label>
+
+              <div className="space-y-1.5">
+                <span className="text-slate-300 font-semibold block">Quick Presets</span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHistFrom('2026-10-10');
+                      setHistTo('2026-12-31');
+                    }}
+                    className="flex-1 px-2.5 py-2.5 rounded-lg border border-slate-700 bg-[#091323] hover:border-sky-400 text-slate-200 font-medium cursor-pointer"
+                  >
+                    Oct–Dec 2026
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const today = new Date();
+                      const past = new Date(today.getTime() - 29 * 24 * 60 * 60 * 1000);
+                      setHistFrom(
+                        `${past.getFullYear()}-${String(past.getMonth() + 1).padStart(2, '0')}-${String(past.getDate()).padStart(2, '0')}`
+                      );
+                      setHistTo(getTodayIsoDate());
+                    }}
+                    className="flex-1 px-2.5 py-2.5 rounded-lg border border-slate-700 bg-[#091323] hover:border-sky-400 text-slate-200 font-medium cursor-pointer"
+                  >
+                    Last 30 Days
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-4 py-2.5 text-xs text-orange-200">
+              Illustrative past condition dataset generated deterministically for date-range trend analysis (not measured sensor archive).
+            </div>
+
+            {/* Summary KPI Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+              <div className="rounded-lg border border-slate-800 bg-[#091323] p-3">
+                <p className="text-[11px] text-slate-400">Total Days</p>
+                <p className="font-mono text-xl font-bold text-white mt-0.5">{rangeAnalysis.totalDays}</p>
+              </div>
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
+                <p className="text-[11px] text-emerald-300">Normal</p>
+                <p className="font-mono text-xl font-bold text-emerald-400 mt-0.5">{rangeAnalysis.normalDays}</p>
+              </div>
+              <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3">
+                <p className="text-[11px] text-sky-300">Early</p>
+                <p className="font-mono text-xl font-bold text-sky-400 mt-0.5">{rangeAnalysis.earlyDays}</p>
+              </div>
+              <div className="rounded-lg border border-orange-500/30 bg-orange-500/10 p-3">
+                <p className="text-[11px] text-orange-300">Severe</p>
+                <p className="font-mono text-xl font-bold text-orange-400 mt-0.5">{rangeAnalysis.severeDays}</p>
+              </div>
+              <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3">
+                <p className="text-[11px] text-red-300">Critical</p>
+                <p className="font-mono text-xl font-bold text-red-400 mt-0.5">{rangeAnalysis.criticalDays}</p>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-[#091323] p-3">
+                <p className="text-[11px] text-slate-400">Peak Vib (g)</p>
+                <p className="font-mono text-xl font-bold text-sky-300 mt-0.5">{rangeAnalysis.peakVibrationG.toFixed(2)}</p>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-[#091323] p-3">
+                <p className="text-[11px] text-slate-400">Peak Temp (°C)</p>
+                <p className="font-mono text-xl font-bold text-orange-300 mt-0.5">{rangeAnalysis.peakTempC.toFixed(1)}</p>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-[#091323] p-3">
+                <p className="text-[11px] text-slate-400">Peak Load (%)</p>
+                <p className="font-mono text-xl font-bold text-white mt-0.5">{rangeAnalysis.peakLoadPct}%</p>
+              </div>
+            </div>
+
+            {/* Trend Chart */}
+            <div className="rounded-xl border border-slate-800 bg-[#091323] p-4 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-white">
+                  Daily Joint Wear, Temperature &amp; Vibration Progression — {selectedHistConveyor.name}
+                </h3>
+                <span className="text-[11px] font-mono text-slate-400">
+                  End Condition:{' '}
+                  <strong className={CONDITION_META[rangeAnalysis.endCondition].text}>
+                    {rangeAnalysis.endCondition}
+                  </strong>
+                </span>
+              </div>
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={rangeAnalysis.records} margin={{ top: 10, right: 16, left: -12, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="histWearGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#0ea5e9" stopOpacity={0.35} />
+                        <stop offset="95%" stopColor="#0ea5e9" stopOpacity={0.02} />
+                      </linearGradient>
+                      <linearGradient id="histTempGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#f97316" stopOpacity={0.28} />
+                        <stop offset="95%" stopColor="#f97316" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
+                    <XAxis
+                      dataKey="dateLabel"
+                      tick={{ fill: '#94a3b8', fontSize: 10 }}
+                      minTickGap={26}
+                    />
+                    <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#071120',
+                        border: '1px solid #334155',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                        color: '#f1f5f9',
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="wearIndexPct"
+                      name="Joint Wear (%)"
+                      stroke="#0ea5e9"
+                      strokeWidth={2}
+                      fill="url(#histWearGrad)"
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="temperature"
+                      name="Temp (°C)"
+                      stroke="#f97316"
+                      strokeWidth={2}
+                      fill="url(#histTempGrad)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+
+          {/* Daily Condition Records Table */}
+          <div className="bg-[#0f1e35] border border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-xl font-bold text-white">
+                Daily Joint Condition Records ({rangeAnalysis.records.length} days)
+              </h3>
+              <span className="text-xs font-mono text-slate-400">
+                {histFrom} → {histTo}
+              </span>
+            </div>
+            <div className="max-h-[420px] overflow-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="sticky top-0 bg-[#091323] text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th className="py-2.5 px-4">Date</th>
+                    <th className="py-2.5 px-4">Conveyor No</th>
+                    <th className="py-2.5 px-4">Joint ID</th>
+                    <th className="py-2.5 px-4">Stage</th>
+                    <th className="py-2.5 px-4">Wear %</th>
+                    <th className="py-2.5 px-4">Vib RMS (g)</th>
+                    <th className="py-2.5 px-4">Freq (Hz)</th>
+                    <th className="py-2.5 px-4">Temp (°C)</th>
+                    <th className="py-2.5 px-4">Load %</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80 text-slate-200 font-mono">
+                  {rangeAnalysis.records.map((rec) => (
+                    <tr key={rec.dateIso} className="hover:bg-slate-800/35">
+                      <td className="py-2 px-4 whitespace-nowrap text-slate-300">{rec.dateLabel}</td>
+                      <td className="py-2 px-4 text-white">{rec.conveyorName}</td>
+                      <td className="py-2 px-4 text-sky-300">{rec.jointId}</td>
+                      <td className={`py-2 px-4 font-bold ${CONDITION_META[rec.condition].text}`}>
+                        {rec.condition}
+                      </td>
+                      <td className="py-2 px-4">{rec.wearIndexPct}%</td>
+                      <td className="py-2 px-4">{rec.vibrationRms.toFixed(2)}</td>
+                      <td className="py-2 px-4">{rec.frequency.toFixed(1)}</td>
+                      <td className="py-2 px-4">{rec.temperature.toFixed(1)}</td>
+                      <td className="py-2 px-4">{rec.strainPctRated}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TAB H: ACCESS CONTROL (STRICTLY PRIMARY SUPER-ADMIN ONLY) */}
       {tab === 'access' && isPrimaryAdmin && (
         <div className="bg-[#0f1e35] border border-orange-500/35 rounded-xl p-6 space-y-6">
