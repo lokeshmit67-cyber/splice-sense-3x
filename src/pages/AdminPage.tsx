@@ -7,11 +7,11 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
-  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
@@ -29,13 +29,13 @@ import {
   Database,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   Lock,
   LogOut,
   Plus,
   RotateCcw,
   Save,
-  Send,
   ShieldCheck,
   Trash2,
   Upload,
@@ -68,8 +68,18 @@ import {
   ThresholdsConfig,
 } from '../types';
 import { CONDITION_META, DEFAULT_SIZE_THRESHOLDS, formatFullDateTime } from '../data/defaults';
-import { exportManagementReportPDF } from '../utils/exportData';
+import {
+  exportConditionArchiveCSV,
+  exportConditionArchivePDF,
+  exportManagementReportPDF,
+} from '../utils/exportData';
 import { GOOGLE_CALENDAR_URL, generateDateRangeAnalysis, getTodayIsoDate } from '../utils/history';
+
+function shiftIsoDays(baseIso: string, deltaDays: number): string {
+  const [y, m, d] = baseIso.split('-').map(Number);
+  const dt = new Date(y || 2026, (m || 1) - 1, (d || 1) + deltaDays, 12, 0, 0);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
 
 type AdminTab =
   | 'homepage'
@@ -83,12 +93,27 @@ type AdminTab =
   | 'audit'
   | 'access';
 
-const REPORT_STATUS_OPTIONS: ReportStatus[] = [
-  'Pending',
-  'Under Review',
-  'Maintenance Scheduled',
-  'Resolved',
+const MONTH_OPTIONS = [
+  { num: 0, label: 'Jan', full: 'January', days: 31 },
+  { num: 1, label: 'Feb', full: 'February', days: 28 },
+  { num: 2, label: 'Mar', full: 'March', days: 31 },
+  { num: 3, label: 'Apr', full: 'April', days: 30 },
+  { num: 4, label: 'May', full: 'May', days: 31 },
+  { num: 5, label: 'Jun', full: 'June', days: 30 },
+  { num: 6, label: 'Jul', full: 'July', days: 31 },
+  { num: 7, label: 'Aug', full: 'August', days: 31 },
+  { num: 8, label: 'Sep', full: 'September', days: 30 },
+  { num: 9, label: 'Oct', full: 'October', days: 31 },
+  { num: 10, label: 'Nov', full: 'November', days: 30 },
+  { num: 11, label: 'Dec', full: 'December', days: 31 },
 ];
+
+const STATUS_BADGE_CLASS: Record<ReportStatus, string> = {
+  Pending: 'bg-orange-500/15 border-orange-500/40 text-orange-300',
+  'Under Review': 'bg-sky-500/15 border-sky-500/40 text-sky-300',
+  'Maintenance Scheduled': 'bg-amber-500/15 border-amber-500/40 text-amber-300',
+  Resolved: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300',
+};
 
 async function writeAuditLog(section: string, action: string, details: string) {
   const id = `log-${Date.now()}-${Math.floor(Math.random() * 999)}`;
@@ -132,6 +157,7 @@ export const AdminPage: React.FC = () => {
     teamMembers,
     industryLocations,
     beltMaterialId,
+    localReports,
     dataSyncedFromCloud,
     refreshPublicData,
     seedInitialDataToFirestore,
@@ -162,14 +188,12 @@ export const AdminPage: React.FC = () => {
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminNote, setNewAdminNote] = useState('');
 
-  // Management Reports (Admin tab)
+  // Management Reports (Admin tab — view only)
   const [reports, setReports] = useState<ManagementReport[]>([]);
-  const [mgmtConveyor, setMgmtConveyor] = useState<string>(conveyors[0]?.name || 'CV-S01');
-  const [mgmtDepartment, setMgmtDepartment] = useState<string>('Conveyor Maintenance');
-  const [mgmtTitle, setMgmtTitle] = useState<string>('');
-  const [mgmtDescription, setMgmtDescription] = useState<string>('');
 
-  // Calendar Date-Range Past History Analysis (Admin tab)
+  // Condition Archive (Calendar Date-Range Analysis)
+  const [histTier, setHistTier] = useState<'all' | ConveyorSize>('all');
+  const [histYear, setHistYear] = useState<number>(2026);
   const [histFrom, setHistFrom] = useState<string>('2026-10-10');
   const [histTo, setHistTo] = useState<string>('2026-12-31');
   const [histConveyorId, setHistConveyorId] = useState<string>(conveyors[1]?.id || conveyors[0]?.id || 'conv-medium-01');
@@ -283,40 +307,82 @@ export const AdminPage: React.FC = () => {
         .catch(() => {});
     }
 
-    if (tab === 'management') {
-      getDocs(query(collection(db, 'managementReports'), limit(60)))
-        .then((snap) => {
-          const rows: ManagementReport[] = snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              conveyorId: String(data.conveyorId || ''),
-              department: String(data.department || ''),
-              issueTitle: String(data.issueTitle || ''),
-              jointCondition: data.jointCondition || 'EARLY',
-              detectedFault: String(data.detectedFault || ''),
-              severity: data.severity || 'Moderate',
-              readingsSummary: String(data.readingsSummary || ''),
-              reportDateTime: String(data.reportDateTime || ''),
-              description: String(data.description || ''),
-              recommendedAction: String(data.recommendedAction || ''),
-              attachedReportRef: String(data.attachedReportRef || ''),
-              status: (data.status as ReportStatus) || 'Pending',
-              submittedByUid: String(data.submittedByUid || ''),
-              submittedByEmail: String(data.submittedByEmail || ''),
-              dataSource: 'SIMULATED DEMO DATA',
-            };
-          });
-          rows.sort((a, b) => b.id.localeCompare(a.id));
-          setReports(rows);
-        })
-        .catch(() => {});
-    }
   }, [isAdmin, isPrimaryAdmin, tab]);
 
+  // Real-time listener for incoming worker maintenance reports across all tabs
+  useEffect(() => {
+    if (!isAdmin) return;
+    const q = query(collection(db, 'managementReports'), limit(60));
+    const unsubscribe = onSnapshot(
+      q,
+      (snap) => {
+        const rows: ManagementReport[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            conveyorId: String(data.conveyorId || ''),
+            department: String(data.department || ''),
+            issueTitle: String(data.issueTitle || ''),
+            jointCondition: data.jointCondition || 'EARLY',
+            detectedFault: String(data.detectedFault || ''),
+            severity: data.severity || 'Moderate',
+            readingsSummary: String(data.readingsSummary || ''),
+            reportDateTime: String(data.reportDateTime || ''),
+            description: String(data.description || ''),
+            recommendedAction: String(data.recommendedAction || ''),
+            attachedReportRef: String(data.attachedReportRef || ''),
+            status: (data.status as ReportStatus) || 'Pending',
+            submittedByUid: String(data.submittedByUid || ''),
+            submittedByEmail: String(data.submittedByEmail || ''),
+            dataSource: 'SIMULATED DEMO DATA',
+          };
+        });
+        rows.sort((a, b) => b.id.localeCompare(a.id));
+        setReports(rows);
+      },
+      () => {
+        // Keep existing cached reports if offline/denied
+      }
+    );
+    return () => unsubscribe();
+  }, [isAdmin]);
+
+  // Merge cloud reports with any locally submitted fallback reports (deduplicated)
+  const mergedReports = useMemo(() => {
+    const byId = new Map<string, ManagementReport>();
+    for (const r of reports) byId.set(r.id, r);
+    for (const r of localReports) {
+      if (!byId.has(r.id)) byId.set(r.id, r);
+    }
+    return Array.from(byId.values()).sort((a, b) => b.id.localeCompare(a.id));
+  }, [reports, localReports]);
+
+  const pendingReportCount = useMemo(
+    () => mergedReports.filter((r) => r.status === 'Pending').length,
+    [mergedReports]
+  );
+
+  // Filter Condition Archive conveyors by chosen Small / Medium / Large tier
+  const filteredArchiveConveyors = useMemo(
+    () => (histTier === 'all' ? conveyors : conveyors.filter((c) => c.size === histTier)),
+    [conveyors, histTier]
+  );
+
+  useEffect(() => {
+    if (
+      filteredArchiveConveyors.length > 0 &&
+      !filteredArchiveConveyors.some((c) => c.id === histConveyorId)
+    ) {
+      setHistConveyorId(filteredArchiveConveyors[0].id);
+    }
+  }, [filteredArchiveConveyors, histConveyorId]);
+
   const selectedHistConveyor = useMemo(
-    () => conveyors.find((c) => c.id === histConveyorId) || conveyors[0],
-    [conveyors, histConveyorId]
+    () =>
+      filteredArchiveConveyors.find((c) => c.id === histConveyorId) ||
+      filteredArchiveConveyors[0] ||
+      conveyors[0],
+    [filteredArchiveConveyors, histConveyorId, conveyors]
   );
 
   const rangeAnalysis = useMemo(() => {
@@ -324,6 +390,29 @@ export const AdminPage: React.FC = () => {
     const thrForConv = sizeThresholds[selectedHistConveyor.size] || thresholds;
     return generateDateRangeAnalysis(histFrom, histTo, selectedHistConveyor, thrForConv, beltMaterialId);
   }, [histFrom, histTo, selectedHistConveyor, sizeThresholds, thresholds, beltMaterialId]);
+
+  const todayIso = useMemo(() => getTodayIsoDate(), []);
+  const archivePresets = useMemo(
+    () => [
+      { id: '7d', label: 'Last 7 Days', from: shiftIsoDays(todayIso, -6), to: todayIso },
+      { id: '30d', label: 'Last 30 Days', from: shiftIsoDays(todayIso, -29), to: todayIso },
+      { id: '90d', label: 'Last 90 Days', from: shiftIsoDays(todayIso, -89), to: todayIso },
+      { id: '12m', label: '12 Months (Full Year)', from: `${histYear}-01-01`, to: `${histYear}-12-31` },
+    ],
+    [todayIso, histYear]
+  );
+
+  const activeMonthIndex = useMemo(() => {
+    for (const m of MONTH_OPTIONS) {
+      const mm = String(m.num + 1).padStart(2, '0');
+      const isLeap = (histYear % 4 === 0 && histYear % 100 !== 0) || histYear % 400 === 0;
+      const lastDay = m.num === 1 && isLeap ? 29 : m.days;
+      if (histFrom === `${histYear}-${mm}-01` && histTo === `${histYear}-${mm}-${String(lastDay).padStart(2, '0')}`) {
+        return m.num;
+      }
+    }
+    return -1;
+  }, [histFrom, histTo, histYear]);
 
   const notify = (msg: string) => {
     setErrorMsg(null);
@@ -503,8 +592,8 @@ export const AdminPage: React.FC = () => {
             ['conveyors', 'Conveyors'],
             ['team', 'Team'],
             ['map', 'Industry Map'],
-            ['management', 'Management'],
-            ['history', 'Past History'],
+            ['management', pendingReportCount > 0 ? `Management (${pendingReportCount})` : 'Management'],
+            ['history', 'Condition Archive'],
             ['audit', 'Audit Log'],
             ...(isPrimaryAdmin ? [['access', 'Access Control'] as [AdminTab, string]] : []),
           ] as [AdminTab, string][]
@@ -518,7 +607,9 @@ export const AdminPage: React.FC = () => {
                 ? id === 'access'
                   ? 'bg-orange-500 text-slate-950 border-orange-400'
                   : 'bg-sky-500 text-slate-950 border-sky-400'
-                : 'bg-[#0f1e35] border-slate-800 text-slate-300 hover:border-slate-600'
+                : id === 'management' && pendingReportCount > 0
+                  ? 'bg-orange-500/15 border-orange-500/50 text-orange-200 hover:border-orange-400'
+                  : 'bg-[#0f1e35] border-slate-800 text-slate-300 hover:border-slate-600'
             }`}
           >
             {label}
@@ -1636,246 +1727,175 @@ export const AdminPage: React.FC = () => {
           )}
         </div>
       )}
-      {/* TAB: MANAGEMENT REPORTS */}
+      {/* TAB: MANAGEMENT REPORTS (VIEW ONLY — Workers submit on Management page) */}
       {tab === 'management' && (
-        <div className="space-y-6">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!auth.currentUser || !mgmtTitle.trim() || !mgmtDescription.trim()) return;
-              runAction(async () => {
-                const id = sanitizeId(`rpt-${Date.now()}`);
-                const nowLabel = formatFullDateTime();
-                await setDoc(doc(db, 'managementReports', id), {
-                  conveyorId: mgmtConveyor.slice(0, 80),
-                  department: mgmtDepartment.slice(0, 100),
-                  issueTitle: mgmtTitle.trim().slice(0, 160),
-                  jointCondition: 'EARLY',
-                  detectedFault: mgmtTitle.trim().slice(0, 200),
-                  severity: 'Moderate',
-                  readingsSummary: 'Submitted via Admin Management tab',
-                  reportDateTime: nowLabel.slice(0, 60),
-                  description: mgmtDescription.trim().slice(0, 1200),
-                  recommendedAction: 'Pending maintenance review',
-                  attachedReportRef: id,
-                  status: 'Pending',
-                  submittedByUid: auth.currentUser!.uid,
-                  submittedByEmail: (auth.currentUser!.email || '').slice(0, 160),
-                  dataSource: 'SIMULATED DEMO DATA',
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                });
-                await writeAuditLog('Management', 'Submit Report', `${mgmtConveyor}: ${mgmtTitle.trim()}`);
-                const nextRows: ManagementReport[] = [
-                  {
-                    id,
-                    conveyorId: mgmtConveyor,
-                    department: mgmtDepartment,
-                    issueTitle: mgmtTitle.trim(),
-                    jointCondition: 'EARLY',
-                    detectedFault: mgmtTitle.trim(),
-                    severity: 'Moderate',
-                    readingsSummary: 'Submitted via Admin Management tab',
-                    reportDateTime: nowLabel,
-                    description: mgmtDescription.trim(),
-                    recommendedAction: 'Pending maintenance review',
-                    attachedReportRef: id,
-                    status: 'Pending',
-                    submittedByUid: auth.currentUser!.uid,
-                    submittedByEmail: auth.currentUser!.email || '',
-                    dataSource: 'SIMULATED DEMO DATA',
-                  },
-                  ...reports,
-                ];
-                setReports(nextRows);
-                setMgmtTitle('');
-                setMgmtDescription('');
-              }, 'Management report submitted and recorded.');
-            }}
-            className="bg-[#0f1e35] border border-slate-800 rounded-xl p-6 space-y-5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
-              <div>
-                <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-sky-400" />
-                  Submit Maintenance Report
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Log conveyor splice maintenance issues with Conveyor No, Department, Issue Title, and Description.
-                </p>
-              </div>
-              <span className="text-xs font-mono text-slate-400">{formatFullDateTime()}</span>
+        <div className="bg-[#0f1e35] border border-slate-800 rounded-xl overflow-hidden">
+          <div className="px-6 py-5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2 tracking-wide">
+                <FileText className="w-5 h-5 text-sky-400" />
+                INCOMING MAINTENANCE REPORTS ({mergedReports.length})
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                View-only inbox for maintenance reports submitted by plant workers.
+              </p>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <label className="space-y-1.5">
-                <span className="text-slate-300 font-semibold block">Conveyor No</span>
-                <select
-                  value={mgmtConveyor}
-                  onChange={(e) => setMgmtConveyor(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white"
-                >
-                  {conveyors.map((c) => (
-                    <option key={c.id} value={c.name}>
-                      {c.name} ({c.size.toUpperCase()} · {c.lengthMeters} m)
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="space-y-1.5">
-                <span className="text-slate-300 font-semibold block">Department</span>
-                <input
-                  required
-                  value={mgmtDepartment}
-                  onChange={(e) => setMgmtDepartment(e.target.value)}
-                  placeholder="Conveyor Maintenance"
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white"
-                />
-              </label>
-
-              <label className="md:col-span-2 space-y-1.5">
-                <span className="text-slate-300 font-semibold block">Issue Title</span>
-                <input
-                  required
-                  value={mgmtTitle}
-                  onChange={(e) => setMgmtTitle(e.target.value)}
-                  placeholder="e.g. Elevated splice temperature near tail pulley"
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white"
-                />
-              </label>
-
-              <label className="md:col-span-2 space-y-1.5">
-                <span className="text-slate-300 font-semibold block">Description</span>
-                <textarea
-                  required
-                  rows={3}
-                  value={mgmtDescription}
-                  onChange={(e) => setMgmtDescription(e.target.value)}
-                  placeholder="Describe the observed splice condition and recommended maintenance action..."
-                  className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white text-sm"
-                />
-              </label>
+            <div className="flex items-center gap-2 text-xs">
+              <span className="px-2.5 py-1 rounded border border-slate-700 bg-[#091323] text-slate-300 font-semibold">
+                View Access Only
+              </span>
+              {pendingReportCount > 0 && (
+                <span className="px-2.5 py-1 rounded border border-orange-500/40 bg-orange-500/15 font-mono font-semibold text-orange-300">
+                  {pendingReportCount} pending
+                </span>
+              )}
             </div>
-
-            <button
-              type="submit"
-              disabled={busy || !mgmtTitle.trim() || !mgmtDescription.trim()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-semibold text-xs cursor-pointer"
-            >
-              <Send className="w-4 h-4" />
-              Submit Report
-            </button>
-          </form>
-
-          <div className="bg-[#0f1e35] border border-slate-800 rounded-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
-              <h3 className="font-display text-xl font-bold text-white">
-                Submitted Reports ({reports.length})
-              </h3>
-            </div>
-            {reports.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-400">
-                No maintenance reports submitted yet.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-[#091323] text-slate-400 border-b border-slate-800">
-                    <tr>
-                      <th className="py-3 px-4">Conveyor No</th>
-                      <th className="py-3 px-4">Department</th>
-                      <th className="py-3 px-4">Issue Title</th>
-                      <th className="py-3 px-4">Description</th>
-                      <th className="py-3 px-4">Date &amp; Time</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4">PDF</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800 text-slate-200">
-                    {reports.map((r) => (
-                      <tr key={r.id} className="hover:bg-slate-800/35">
-                        <td className="py-3 px-4 font-mono font-semibold text-white whitespace-nowrap">{r.conveyorId}</td>
-                        <td className="py-3 px-4 text-slate-300 whitespace-nowrap">{r.department}</td>
-                        <td className="py-3 px-4 font-medium text-white min-w-[160px]">{r.issueTitle}</td>
-                        <td className="py-3 px-4 text-slate-400 max-w-xs truncate" title={r.description}>{r.description}</td>
-                        <td className="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">{r.reportDateTime}</td>
-                        <td className="py-3 px-4">
-                          <select
-                            value={r.status}
-                            onChange={(e) => {
-                              const nextStatus = e.target.value as ReportStatus;
-                              runAction(async () => {
-                                await updateDoc(doc(db, 'managementReports', r.id), {
-                                  status: nextStatus,
-                                  updatedAt: serverTimestamp(),
-                                });
-                                await writeAuditLog('Management', 'Update Report Status', `${r.id} -> ${nextStatus}`);
-                                setReports((prev) =>
-                                  prev.map((row) => (row.id === r.id ? { ...row, status: nextStatus } : row))
-                                );
-                              }, `Updated report ${r.id} to ${nextStatus}.`);
-                            }}
-                            className="px-2 py-1 rounded bg-[#091323] border border-slate-700 text-slate-100 text-xs"
-                          >
-                            {REPORT_STATUS_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt}>{opt}</option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="py-3 px-4">
-                          <button
-                            type="button"
-                            onClick={() => exportManagementReportPDF(r)}
-                            className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 cursor-pointer font-semibold"
-                          >
-                            <Download className="w-3.5 h-3.5" /> PDF
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
           </div>
+
+          {mergedReports.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-400">
+              No maintenance reports received yet. Reports submitted by workers on the Management page appear here automatically.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[#091323] text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th className="py-3 px-4">Conveyor No</th>
+                    <th className="py-3 px-4">Department</th>
+                    <th className="py-3 px-4">Issue Title</th>
+                    <th className="py-3 px-4">Description</th>
+                    <th className="py-3 px-4">Date &amp; Time</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">PDF</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800 text-slate-200">
+                  {mergedReports.map((r) => (
+                    <tr key={r.id} className="hover:bg-slate-800/35">
+                      <td className="py-3 px-4 font-mono font-semibold text-white whitespace-nowrap">{r.conveyorId}</td>
+                      <td className="py-3 px-4 text-slate-300 whitespace-nowrap">{r.department}</td>
+                      <td className="py-3 px-4 font-medium text-white min-w-[160px]">{r.issueTitle}</td>
+                      <td className="py-3 px-4 text-slate-300 max-w-sm leading-relaxed">{r.description}</td>
+                      <td className="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">{r.reportDateTime}</td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-block px-2.5 py-1 rounded border text-[11px] font-semibold ${
+                            STATUS_BADGE_CLASS[r.status] || STATUS_BADGE_CLASS.Pending
+                          }`}
+                        >
+                          {r.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <button
+                          type="button"
+                          onClick={() => exportManagementReportPDF(r)}
+                          className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 cursor-pointer font-semibold"
+                        >
+                          <Download className="w-3.5 h-3.5" /> PDF
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
-      {/* TAB: CALENDAR DATE-RANGE PAST HISTORY ANALYSIS */}
+      {/* TAB: JOINT CONDITION ARCHIVE (CALENDAR DATE-RANGE ANALYSIS) */}
       {tab === 'history' && rangeAnalysis && selectedHistConveyor && (
         <div className="space-y-6">
           <div className="bg-[#0f1e35] border border-slate-800 rounded-xl p-6 space-y-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
               <div>
-                <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2">
+                <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2 tracking-wide">
                   <Calendar className="w-5 h-5 text-sky-400" />
-                  Past Joint Condition Calendar Analysis
+                  JOINT CONDITION ARCHIVE
                 </h2>
                 <p className="text-xs text-slate-400 mt-1">
-                  Select a date range (for example, 10/10/2026 to 31/12/2026) to inspect archived joint condition progression and daily telemetry trends.
+                  Inspect archived daily splice condition trends by industry tier (Small, Medium, Large), conveyor line, and calendar date range.
                 </p>
               </div>
-              <a
-                href={GOOGLE_CALENDAR_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 text-xs font-semibold shrink-0"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                Open Google Calendar
-              </a>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportConditionArchiveCSV(
+                      rangeAnalysis,
+                      selectedHistConveyor.name,
+                      selectedHistConveyor.size,
+                      selectedHistConveyor.lengthMeters,
+                      histFrom,
+                      histTo
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  Export CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportConditionArchivePDF(
+                      rangeAnalysis,
+                      selectedHistConveyor.name,
+                      selectedHistConveyor.size,
+                      selectedHistConveyor.lengthMeters,
+                      histFrom,
+                      histTo
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/40 text-orange-300 text-xs font-semibold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export PDF
+                </button>
+                <a
+                  href={GOOGLE_CALENDAR_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 text-xs font-semibold"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Google Calendar
+                </a>
+              </div>
             </div>
 
+            {/* Tier Selector + Conveyor Line + Date Range */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+              <div className="space-y-1.5">
+                <span className="text-slate-300 font-semibold block">Industry Tier</span>
+                <div className="grid grid-cols-4 gap-1 bg-[#091323] border border-slate-700 rounded-lg p-1">
+                  {(['all', 'small', 'medium', 'large'] as const).map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => setHistTier(tier)}
+                      className={`py-1.5 rounded text-[11px] font-semibold uppercase transition-colors cursor-pointer ${
+                        histTier === tier
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      {tier === 'all' ? 'All' : tier}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <label className="space-y-1.5">
                 <span className="text-slate-300 font-semibold block">Conveyor Line</span>
                 <select
-                  value={histConveyorId}
+                  value={selectedHistConveyor.id}
                   onChange={(e) => setHistConveyorId(e.target.value)}
                   className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white"
                 >
-                  {conveyors.map((c) => (
+                  {filteredArchiveConveyors.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.size.toUpperCase()} · {c.lengthMeters} m)
                     </option>
@@ -1902,35 +1922,91 @@ export const AdminPage: React.FC = () => {
                   className="w-full px-3 py-2.5 rounded-lg bg-[#091323] border border-slate-700 text-white font-mono"
                 />
               </label>
+            </div>
 
-              <div className="space-y-1.5">
-                <span className="text-slate-300 font-semibold block">Quick Presets</span>
-                <div className="flex gap-2">
+            {/* Working Quick Presets Bar */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-slate-400 font-semibold mr-1">Quick Presets:</span>
+              {archivePresets.map((preset) => {
+                const active = histFrom === preset.from && histTo === preset.to;
+                return (
                   <button
+                    key={preset.id}
                     type="button"
                     onClick={() => {
-                      setHistFrom('2026-10-10');
-                      setHistTo('2026-12-31');
+                      setHistFrom(preset.from);
+                      setHistTo(preset.to);
                     }}
-                    className="flex-1 px-2.5 py-2.5 rounded-lg border border-slate-700 bg-[#091323] hover:border-sky-400 text-slate-200 font-medium cursor-pointer"
+                    className={`px-3.5 py-1.5 rounded-lg border font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-sky-500 border-sky-400 text-slate-950'
+                        : 'bg-[#091323] border-slate-700 text-slate-200 hover:border-sky-400 hover:text-white'
+                    }`}
                   >
-                    Oct–Dec 2026
+                    {preset.label}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const today = new Date();
-                      const past = new Date(today.getTime() - 29 * 24 * 60 * 60 * 1000);
-                      setHistFrom(
-                        `${past.getFullYear()}-${String(past.getMonth() + 1).padStart(2, '0')}-${String(past.getDate()).padStart(2, '0')}`
-                      );
-                      setHistTo(getTodayIsoDate());
-                    }}
-                    className="flex-1 px-2.5 py-2.5 rounded-lg border border-slate-700 bg-[#091323] hover:border-sky-400 text-slate-200 font-medium cursor-pointer"
-                  >
-                    Last 30 Days
-                  </button>
-                </div>
+                );
+              })}
+              <span className="ml-auto font-mono text-[11px] text-slate-400">
+                Active: {selectedHistConveyor.size.toUpperCase()} · {selectedHistConveyor.name} ({histFrom} → {histTo})
+              </span>
+            </div>
+
+            {/* 12-Month Individual Selector */}
+            <div className="rounded-lg border border-slate-800 bg-[#091323] p-3.5 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-slate-300 font-semibold">
+                  12-Month View — Pick Individual Month ({histYear})
+                </span>
+                <select
+                  value={histYear}
+                  onChange={(e) => {
+                    const y = Number(e.target.value) || 2026;
+                    setHistYear(y);
+                    if (activeMonthIndex >= 0) {
+                      const m = MONTH_OPTIONS[activeMonthIndex];
+                      const mm = String(m.num + 1).padStart(2, '0');
+                      const isLeap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+                      const lastDay = m.num === 1 && isLeap ? 29 : m.days;
+                      setHistFrom(`${y}-${mm}-01`);
+                      setHistTo(`${y}-${mm}-${String(lastDay).padStart(2, '0')}`);
+                    } else if (histFrom.endsWith('-01-01') && histTo.endsWith('-12-31')) {
+                      setHistFrom(`${y}-01-01`);
+                      setHistTo(`${y}-12-31`);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded bg-[#060d18] border border-slate-700 text-white font-mono text-xs"
+                >
+                  <option value={2025}>2025</option>
+                  <option value={2026}>2026</option>
+                  <option value={2027}>2027</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-1.5">
+                {MONTH_OPTIONS.map((m) => {
+                  const mm = String(m.num + 1).padStart(2, '0');
+                  const isLeap = (histYear % 4 === 0 && histYear % 100 !== 0) || histYear % 400 === 0;
+                  const lastDay = m.num === 1 && isLeap ? 29 : m.days;
+                  const active = activeMonthIndex === m.num;
+                  return (
+                    <button
+                      key={m.num}
+                      type="button"
+                      title={`${m.full} ${histYear}`}
+                      onClick={() => {
+                        setHistFrom(`${histYear}-${mm}-01`);
+                        setHistTo(`${histYear}-${mm}-${String(lastDay).padStart(2, '0')}`);
+                      }}
+                      className={`py-1.5 rounded-md border font-semibold transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-orange-500 border-orange-400 text-slate-950'
+                          : 'bg-[#060d18] border-slate-800 text-slate-300 hover:border-sky-400 hover:text-white'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

@@ -312,13 +312,17 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(locationId);
     }
 
-    // Management Reports: strictly Admin only
+    // Management Reports: workers can submit new Pending reports; strictly Admin can read, review, update, or delete
     match /managementReports/{reportId} {
       allow get: if isValidId(reportId) && isAdmin();
       allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(reportId)
+      allow create: if isValidId(reportId)
         && isValidManagementReport(incoming())
-        && incoming().submittedByUid == request.auth.uid
+        && incoming().status == 'Pending'
+        && (
+          (isSignedIn() && incoming().submittedByUid == request.auth.uid) ||
+          (!isSignedIn() && incoming().submittedByUid == 'worker')
+        )
         && incoming().createdAt == request.time;
       allow update: if isAdmin() && isValidId(reportId)
         && isValidManagementReport(incoming())

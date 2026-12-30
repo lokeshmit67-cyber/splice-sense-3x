@@ -26,6 +26,7 @@ import { useAppData } from '../context/AppDataContext';
 import { BrandLogo } from '../components/BrandLogo';
 import { GoogleIndustryMap } from '../components/GoogleIndustryMap';
 import { HERO_CONVEYOR_IMG, SPLICE_DIAGRAM_IMG } from '../data/defaults';
+import { DEPLOYMENT_NETWORK_TARGETS, getDeploymentNetworkCatalog } from '../data/industryCatalog';
 import { calculateDowntimeReductionPct } from '../utils/classification';
 
 interface HomePageProps {
@@ -51,8 +52,9 @@ function useAnimatedNumber(target: number, duration = 1100): number {
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
-  const { siteConfig, announcements, targetCompanies, industryLocations } = useAppData();
+  const { siteConfig, announcements, targetCompanies } = useAppData();
   const [selectedCompany, setSelectedCompany] = useState<TargetCompany | null>(null);
+  const deploymentSites = getDeploymentNetworkCatalog();
 
   const animatedCompanies = useAnimatedNumber(siteConfig.companiesEstimate);
   const animatedDowntime = useAnimatedNumber(siteConfig.downtimeDaysScenario);
@@ -128,7 +130,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         <p className="text-base font-semibold text-white truncate">{c.name}</p>
         <p className="text-xs text-slate-400 truncate">{c.sector}</p>
         <p className="text-[11px] text-sky-400 mt-1 flex items-center gap-1">
-          <Search className="w-3 h-3" /> Click for details &amp; Google Search
+          <ExternalLink className="w-3 h-3" /> View profile
         </p>
       </div>
     </button>
@@ -305,7 +307,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* TARGET INDUSTRIES (Clickable -> Details + Google Search link) */}
+      {/* TARGET INDUSTRIES */}
       <section className="space-y-6 overflow-hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="border-b border-slate-800 pb-3">
@@ -313,7 +315,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               OUR TARGET INDUSTRIES
             </h2>
             <p className="text-sm text-slate-400 mt-1">
-              Click any company card to inspect conveyor usage details and search the company directly on Google / Chrome. Hover to pause.
+              Select any industrial partner to view conveyor usage details. Hover to pause.
             </p>
           </div>
         </div>
@@ -401,7 +403,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition-colors"
               >
                 <Search className="w-4 h-4" />
-                Search on Google
+                Explore Company
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
               <a
@@ -413,7 +415,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-orange-500/50 text-orange-300 hover:bg-orange-500/15 font-semibold text-sm transition-colors"
               >
                 <MapPin className="w-4 h-4" />
-                Google Maps
+                Location Map
               </a>
             </div>
           </div>
@@ -554,34 +556,52 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* GOOGLE MAPS PREVIEW (Tamil Nadu & India focus on Homepage) */}
+      {/* SPLICESENSE-3X TARGET DEPLOYMENT MAP (10 TN · 36 India · 128 Worldwide) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-800 pb-3">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
-            <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-wide flex items-center gap-2">
+            <h2 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-wide flex items-center gap-2.5">
               <MapPin className="w-7 h-7 text-orange-400" />
-              TAMIL NADU &amp; GLOBAL CONVEYOR MAP
+              SPLICESENSE-3X DEPLOYMENT NETWORK
             </h2>
             <p className="text-sm text-slate-400 mt-1">
-              Powered by Google Maps — showing bulk conveyor corridors across Tamil Nadu, India, and worldwide.
+              Illustrative deployment map showing facilities equipped with SpliceSense-3X splice monitoring nodes.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => go('map')}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition-colors cursor-pointer shrink-0"
-          >
-            OPEN FULL INDUSTRY MAP
-            <ArrowRight className="w-4 h-4" />
-          </button>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0f1e35] border border-orange-500/40">
+              <span
+                className="relative inline-flex items-center justify-center w-6 h-6 rounded-md border border-orange-400 shrink-0"
+                style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #0369a1 65%, #f97316 100%)' }}
+              >
+                <Activity className="w-3.5 h-3.5 text-white" strokeWidth={2.6} />
+                <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-400 border border-[#060d18]" />
+              </span>
+              <span className="font-semibold text-white">SpliceSense-3X Installed</span>
+            </div>
+
+            <div className="flex items-center gap-4 px-3.5 py-2 rounded-lg bg-[#0f1e35] border border-slate-800 font-mono">
+              <span className="text-slate-300">
+                Tamil Nadu: <strong className="text-orange-400">{DEPLOYMENT_NETWORK_TARGETS.tamilnadu}</strong>
+              </span>
+              <span className="text-slate-300">
+                India: <strong className="text-sky-400">{DEPLOYMENT_NETWORK_TARGETS.india}</strong>
+              </span>
+              <span className="text-slate-300">
+                Worldwide: <strong className="text-emerald-400">{DEPLOYMENT_NETWORK_TARGETS.worldwide}</strong>
+              </span>
+            </div>
+          </div>
         </div>
 
         <GoogleIndustryMap
-          locations={industryLocations}
-          center={{ lat: 11.1271, lng: 78.6569 }}
-          zoom={7}
-          heightClass="h-[420px]"
+          locations={deploymentSites}
+          center={{ lat: 13.5, lng: 78.8 }}
+          zoom={4}
+          heightClass="h-[480px]"
           mapTypeId="hybrid"
+          installedMarkerMode={true}
         />
       </section>
     </div>

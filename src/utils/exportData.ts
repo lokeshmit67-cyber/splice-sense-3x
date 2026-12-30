@@ -220,3 +220,189 @@ export function exportManagementReportPDF(report: ManagementReport) {
 
   doc.save(`splicesense-report-${report.id}.pdf`);
 }
+
+export interface ConditionArchiveExportRow {
+  dateIso: string;
+  dateLabel: string;
+  conveyorName: string;
+  jointId: string;
+  wearIndexPct: number;
+  vibrationRms: number;
+  frequency: number;
+  amplitude: number;
+  temperature: number;
+  strainLoad: number;
+  strainPctRated: number;
+  condition: string;
+}
+
+export interface ConditionArchiveExportSummary {
+  records: ConditionArchiveExportRow[];
+  totalDays: number;
+  normalDays: number;
+  earlyDays: number;
+  severeDays: number;
+  criticalDays: number;
+  peakVibrationG: number;
+  peakTempC: number;
+  peakLoadPct: number;
+  endCondition: string;
+}
+
+export function exportConditionArchiveCSV(
+  summary: ConditionArchiveExportSummary,
+  conveyorName: string,
+  tier: string,
+  lengthMeters: number,
+  fromIso: string,
+  toIso: string
+) {
+  const escapeCsv = (val: string | number) => {
+    const str = String(val);
+    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const headers = [
+    'Date ISO',
+    'Date',
+    'Tier',
+    'Conveyor Line',
+    'Length (m)',
+    'Joint ID',
+    'Stage',
+    'Wear (%)',
+    'Vibration RMS (g)',
+    'Frequency (Hz)',
+    'Amplitude (g)',
+    'Temperature (C)',
+    'Strain Load (kN)',
+    'Load (%)',
+  ];
+
+  const lines = [
+    headers.join(','),
+    ...summary.records.map((r) =>
+      [
+        r.dateIso,
+        r.dateLabel,
+        tier.toUpperCase(),
+        conveyorName,
+        lengthMeters,
+        r.jointId,
+        r.condition,
+        r.wearIndexPct,
+        r.vibrationRms.toFixed(2),
+        r.frequency.toFixed(1),
+        r.amplitude.toFixed(2),
+        r.temperature.toFixed(1),
+        r.strainLoad.toFixed(1),
+        r.strainPctRated,
+      ]
+        .map(escapeCsv)
+        .join(',')
+    ),
+  ];
+
+  const safeConv = conveyorName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `splicesense-archive-${safeConv}-${fromIso}-to-${toIso}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function exportConditionArchivePDF(
+  summary: ConditionArchiveExportSummary,
+  conveyorName: string,
+  tier: string,
+  lengthMeters: number,
+  fromIso: string,
+  toIso: string
+) {
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  doc.setFillColor(6, 13, 24);
+  doc.rect(0, 0, doc.internal.pageSize.getWidth(), 78, 'F');
+
+  doc.setTextColor(56, 189, 248);
+  doc.setFontSize(18);
+  doc.setFont('helvetica', 'bold');
+  doc.text('SPLICESENSE-3X  |  JOINT CONDITION ARCHIVE REPORT', 32, 34);
+
+  doc.setTextColor(249, 115, 22);
+  doc.setFontSize(9.5);
+  doc.setFont('helvetica', 'normal');
+  doc.text(
+    `Tier: ${tier.toUpperCase()}  |  Conveyor: ${conveyorName} (${lengthMeters} m)  |  Range: ${fromIso} to ${toIso}`,
+    32,
+    56
+  );
+
+  doc.setTextColor(30, 41, 59);
+  doc.setFontSize(9);
+  doc.text(
+    `Generated: ${formatFullDateTime()}   |   Total Days: ${summary.totalDays}   |   Normal: ${summary.normalDays}   Early: ${summary.earlyDays}   Severe: ${summary.severeDays}   Critical: ${summary.criticalDays}   |   Peak Vib: ${summary.peakVibrationG.toFixed(2)} g   Peak Temp: ${summary.peakTempC.toFixed(1)} °C   Peak Load: ${summary.peakLoadPct}%`,
+    32,
+    96
+  );
+
+  autoTable(doc, {
+    startY: 112,
+    head: [[
+      'Date',
+      'Conveyor',
+      'Joint ID',
+      'Stage',
+      'Wear %',
+      'Vib RMS (g)',
+      'Freq (Hz)',
+      'Amp (g)',
+      'Temp (°C)',
+      'Load %',
+    ]],
+    body: summary.records.map((r) => [
+      r.dateLabel,
+      conveyorName,
+      r.jointId,
+      r.condition,
+      `${r.wearIndexPct}%`,
+      r.vibrationRms.toFixed(2),
+      r.frequency.toFixed(1),
+      r.amplitude.toFixed(2),
+      r.temperature.toFixed(1),
+      `${r.strainPctRated}%`,
+    ]),
+    styles: {
+      fontSize: 7.5,
+      cellPadding: 3.5,
+      textColor: [15, 23, 42],
+    },
+    headStyles: {
+      fillColor: [15, 30, 53],
+      textColor: [248, 250, 252],
+      fontStyle: 'bold',
+    },
+    alternateRowStyles: {
+      fillColor: [241, 245, 249],
+    },
+  });
+
+  const pageHeight = doc.internal.pageSize.getHeight();
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    'Illustrative deterministic condition archive generated for trend analysis (not measured field sensor history).',
+    32,
+    pageHeight - 18
+  );
+
+  const safeConv = conveyorName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  doc.save(`splicesense-archive-${safeConv}-${fromIso}-to-${toIso}.pdf`);
+}
+

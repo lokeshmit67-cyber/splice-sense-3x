@@ -349,3 +349,58 @@ export const INDUSTRY_SCOPE_TARGETS = {
   india: INDIA_TARGET,
   worldwide: WORLD_TARGET,
 };
+
+/**
+ * Homepage SpliceSense-3X Deployment Network model:
+ * - Tamil Nadu: 10 installed sites
+ * - India: 36 installed sites (10 Tamil Nadu + 26 other Indian states)
+ * - Worldwide: 128 installed sites (36 India + 92 global sites)
+ */
+export const DEPLOYMENT_NETWORK_TARGETS = {
+  tamilnadu: 10,
+  india: 36,
+  worldwide: 128,
+};
+
+let cachedDeployment: IndustryLocation[] | null = null;
+
+export function getDeploymentNetworkCatalog(): IndustryLocation[] {
+  if (cachedDeployment) return cachedDeployment;
+  const full = getFullIndustryCatalog();
+
+  const tnSites: IndustryLocation[] = [];
+  const otherIndiaSites: IndustryLocation[] = [];
+  const globalSites: IndustryLocation[] = [];
+
+  for (const loc of full) {
+    const isTN = loc.region.toLowerCase().includes('tamil nadu');
+    const isIndia = loc.country.toLowerCase() === 'india';
+
+    if (isTN && tnSites.length < DEPLOYMENT_NETWORK_TARGETS.tamilnadu) {
+      tnSites.push(loc);
+    } else if (
+      !isTN &&
+      isIndia &&
+      otherIndiaSites.length < DEPLOYMENT_NETWORK_TARGETS.india - DEPLOYMENT_NETWORK_TARGETS.tamilnadu
+    ) {
+      otherIndiaSites.push(loc);
+    } else if (
+      !isIndia &&
+      globalSites.length < DEPLOYMENT_NETWORK_TARGETS.worldwide - DEPLOYMENT_NETWORK_TARGETS.india
+    ) {
+      globalSites.push(loc);
+    }
+
+    if (
+      tnSites.length >= DEPLOYMENT_NETWORK_TARGETS.tamilnadu &&
+      otherIndiaSites.length >= DEPLOYMENT_NETWORK_TARGETS.india - DEPLOYMENT_NETWORK_TARGETS.tamilnadu &&
+      globalSites.length >= DEPLOYMENT_NETWORK_TARGETS.worldwide - DEPLOYMENT_NETWORK_TARGETS.india
+    ) {
+      break;
+    }
+  }
+
+  cachedDeployment = [...tnSites, ...otherIndiaSites, ...globalSites];
+  return cachedDeployment;
+}
+

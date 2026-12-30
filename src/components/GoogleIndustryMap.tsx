@@ -6,7 +6,7 @@ import {
   Pin,
   useMap,
 } from '@vis.gl/react-google-maps';
-import { ExternalLink, MapPin } from 'lucide-react';
+import { Activity, ExternalLink, MapPin } from 'lucide-react';
 import { IndustryLocation } from '../types';
 
 interface GoogleIndustryMapProps {
@@ -17,6 +17,7 @@ interface GoogleIndustryMapProps {
   zoom: number;
   heightClass?: string;
   mapTypeId?: 'roadmap' | 'hybrid' | 'satellite' | 'terrain';
+  installedMarkerMode?: boolean;
 }
 
 const CATEGORY_COLORS: Record<IndustryLocation['category'], string> = {
@@ -115,6 +116,7 @@ export const GoogleIndustryMap: React.FC<GoogleIndustryMapProps> = ({
   zoom,
   heightClass = 'h-[420px]',
   mapTypeId = 'hybrid',
+  installedMarkerMode = false,
 }) => {
   const [internalSelected, setInternalSelected] = useState<IndustryLocation | null>(null);
   const [currentZoom, setCurrentZoom] = useState<number>(zoom);
@@ -300,16 +302,36 @@ export const GoogleIndustryMap: React.FC<GoogleIndustryMapProps> = ({
             <AdvancedMarker
               key={loc.id}
               position={{ lat: loc.lat, lng: loc.lng }}
-              title={`${loc.company} — ${loc.facility}`}
+              title={
+                installedMarkerMode
+                  ? `SpliceSense-3X Installed · ${loc.company} — ${loc.facility}`
+                  : `${loc.company} — ${loc.facility}`
+              }
               onClick={() => handleMarkerClick(loc)}
               zIndex={isSelected ? 30 : 2}
             >
-              <Pin
-                background={pinColor}
-                borderColor={isSelected ? '#ffffff' : '#0f172a'}
-                glyphColor="#ffffff"
-                scale={isSelected ? 1.25 : 0.92}
-              />
+              {installedMarkerMode ? (
+                <div
+                  className={`relative flex items-center justify-center rounded-lg border-2 shadow-lg transition-transform hover:scale-115 cursor-pointer ${
+                    isSelected ? 'scale-125 border-white' : 'border-orange-400'
+                  }`}
+                  style={{
+                    width: '28px',
+                    height: '28px',
+                    background: 'linear-gradient(135deg, #0ea5e9 0%, #0369a1 65%, #f97316 100%)',
+                  }}
+                >
+                  <Activity className="w-3.5 h-3.5 text-white drop-shadow" strokeWidth={2.6} />
+                  <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-400 border border-[#060d18]" />
+                </div>
+              ) : (
+                <Pin
+                  background={pinColor}
+                  borderColor={isSelected ? '#ffffff' : '#0f172a'}
+                  glyphColor="#ffffff"
+                  scale={isSelected ? 1.25 : 0.92}
+                />
+              )}
             </AdvancedMarker>
           );
         })}
@@ -324,6 +346,12 @@ export const GoogleIndustryMap: React.FC<GoogleIndustryMapProps> = ({
             maxWidth={300}
           >
             <div className="text-slate-900 p-1 space-y-1.5 font-sans">
+              {installedMarkerMode && (
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold uppercase tracking-wide">
+                  <Activity className="w-3 h-3 text-orange-300" />
+                  SpliceSense-3X Installed
+                </div>
+              )}
               <div className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
                 {activeLoc.category}
               </div>
